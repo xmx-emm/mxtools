@@ -188,6 +188,7 @@ fn winhttp_settings_is_direct(bytes: &[u8]) -> Option<bool> {
 #[cfg(windows)]
 mod windows_impl {
     use super::*;
+    use crate::package_breakaway::{run_unvirtualized, RegistryOp};
     use std::net::{TcpStream, ToSocketAddrs};
     use std::process::{Command, Output};
     use std::time::Duration;
@@ -506,7 +507,7 @@ mod windows_impl {
         }
     }
 
-    fn disable_wininet() -> Result<(), String> {
+    pub(crate) fn disable_wininet() -> Result<(), String> {
         let key = RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey_with_flags(WININET_PATH, KEY_WRITE)
             .map_err(|error| error.to_string())?;
@@ -516,6 +517,11 @@ mod windows_impl {
             .map_err(|error| error.to_string())?;
         let _ = key.delete_value("AutoConfigURL");
         Ok(())
+    }
+
+    /// Removes HKCU proxy variables; runs outside the package via package_breakaway.
+    pub(crate) fn clear_user_proxy_registry() -> Result<(), String> {
+        remove_registry_proxy(HKEY_CURRENT_USER, USER_ENV_PATH)
     }
 
     fn run_admin_command(program: &str, args: &[&str]) -> Result<(), String> {
@@ -543,16 +549,16 @@ mod windows_impl {
                     remove_process_proxy();
                     Ok(false)
                 }
-                "clear_user_proxy" => {
-                    remove_registry_proxy(HKEY_CURRENT_USER, USER_ENV_PATH).map(|_| {
-                        remove_process_proxy();
-                        false
-                    })
-                }
+                "clear_user_proxy" => run_unvirtualized(RegistryOp::ClearUserProxy).map(|_| {
+                    remove_process_proxy();
+                    false
+                }),
                 "clear_machine_proxy" => {
                     remove_registry_proxy(HKEY_LOCAL_MACHINE, MACHINE_ENV_PATH).map(|_| false)
                 }
-                "disable_wininet_proxy" => disable_wininet().map(|_| false),
+                "disable_wininet_proxy" => {
+                    run_unvirtualized(RegistryOp::DisableWininetProxy).map(|_| false)
+                }
                 "reset_winhttp_proxy" => {
                     run_admin_command("netsh.exe", &["winhttp", "reset", "proxy"]).map(|_| false)
                 }
@@ -584,6 +590,9 @@ mod windows_impl {
         results
     }
 }
+
+#[cfg(windows)]
+pub(crate) use windows_impl::{clear_user_proxy_registry, disable_wininet};
 
 #[cfg(windows)]
 fn diagnose_check_inner(check_id: &str) -> IpcResult<NetworkRepairCheck> {

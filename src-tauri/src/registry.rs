@@ -1,5 +1,6 @@
 use crate::elevated::require_elevated;
 use crate::ipc_error::{IpcError, IpcResult};
+use crate::package_breakaway::{run_unvirtualized, run_unvirtualized_as, RegistryOp};
 use crate::utils::{await_time, blocking_cmd, blocking_value};
 use std::collections::HashMap;
 use windows_tool::registry::common_folders::{get_all_state, get_common_folder_state, hide, show};
@@ -65,23 +66,27 @@ pub async fn add_custom_background_folder(
     name: String,
     path: String,
 ) -> IpcResult<CustomBackgroundFolder> {
-    blocking_cmd(move || context_menu::add_custom_background_folder(&name, &path))
+    blocking_cmd(move || run_unvirtualized_as(RegistryOp::AddCustomBackgroundFolder { name, path }))
         .await
         .map_err(registry_error)
 }
 
 #[tauri::command]
 pub async fn remove_custom_background_folder(id: String) -> IpcResult<()> {
-    blocking_cmd(move || context_menu::remove_custom_background_folder(&id))
-        .await
-        .map_err(registry_error)
+    blocking_cmd(move || {
+        run_unvirtualized(RegistryOp::RemoveCustomBackgroundFolder { id }).map(drop)
+    })
+    .await
+    .map_err(registry_error)
 }
 
 #[tauri::command]
 pub async fn set_custom_background_folder_enabled(id: String, enabled: bool) -> IpcResult<()> {
-    blocking_cmd(move || context_menu::set_custom_background_folder_enabled(&id, enabled))
-        .await
-        .map_err(registry_error)
+    blocking_cmd(move || {
+        run_unvirtualized(RegistryOp::SetCustomBackgroundFolderEnabled { id, enabled }).map(drop)
+    })
+    .await
+    .map_err(registry_error)
 }
 
 #[tauri::command]
@@ -101,7 +106,7 @@ pub async fn set_context_menu_item_enabled(
         if hive == ContextMenuHive::HKLM {
             require_elevated()?;
         }
-        context_menu::set_context_menu_item_enabled(&id, enabled)
+        run_unvirtualized_as(RegistryOp::SetContextMenuItemEnabled { id, enabled })
     })
     .await
     .map_err(registry_error)

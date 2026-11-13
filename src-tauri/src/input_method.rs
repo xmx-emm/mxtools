@@ -2,6 +2,8 @@
 
 use crate::elevated::require_elevated;
 use crate::ipc_error::{IpcError, IpcResult};
+#[cfg(windows)]
+use crate::package_breakaway::{run_unvirtualized, RegistryOp};
 use crate::utils::blocking_cmd;
 
 fn input_method_error(error: String) -> IpcError {
@@ -10,13 +12,10 @@ fn input_method_error(error: String) -> IpcError {
 
 #[cfg(windows)]
 use windows_tool::input_method::{
-    add_input_method as wt_add, add_us_keyboard as wt_add_us,
-    disable_chs_simplified_traditional_hotkey as wt_disable_hotkey,
     export_wubi_user_phrases as wt_export_udp, get_available_input_methods as wt_available,
     get_input_methods as wt_get, get_wubi_lexicon_info as wt_wubi_info,
     import_wubi_system_lexicon as wt_import_sys, import_wubi_user_phrases as wt_import_udp,
-    input_method_settings_uri as wt_settings_uri, remove_input_method as wt_remove,
-    reorder_input_methods as wt_reorder, restore_wubi_system_lexicon as wt_restore_sys,
+    input_method_settings_uri as wt_settings_uri, restore_wubi_system_lexicon as wt_restore_sys,
     InputMethodItem, WubiLexiconInfo,
 };
 
@@ -94,7 +93,7 @@ pub async fn get_available_input_methods() -> IpcResult<Vec<InputMethodItem>> {
 pub async fn reorder_input_methods(ids: Vec<String>) -> IpcResult<()> {
     #[cfg(windows)]
     {
-        blocking_cmd(move || wt_reorder(ids))
+        blocking_cmd(move || run_unvirtualized(RegistryOp::ReorderInputMethods { ids }).map(drop))
             .await
             .map_err(input_method_error)
     }
@@ -109,7 +108,7 @@ pub async fn reorder_input_methods(ids: Vec<String>) -> IpcResult<()> {
 pub async fn add_input_method(id: String) -> IpcResult<()> {
     #[cfg(windows)]
     {
-        blocking_cmd(move || wt_add(&id))
+        blocking_cmd(move || run_unvirtualized(RegistryOp::AddInputMethod { id }).map(drop))
             .await
             .map_err(input_method_error)
     }
@@ -124,7 +123,7 @@ pub async fn add_input_method(id: String) -> IpcResult<()> {
 pub async fn remove_input_method(id: String, tip: Option<String>) -> IpcResult<()> {
     #[cfg(windows)]
     {
-        blocking_cmd(move || wt_remove(&id, tip.as_deref()))
+        blocking_cmd(move || run_unvirtualized(RegistryOp::RemoveInputMethod { id, tip }).map(drop))
             .await
             .map_err(input_method_error)
     }
@@ -139,7 +138,9 @@ pub async fn remove_input_method(id: String, tip: Option<String>) -> IpcResult<(
 pub async fn add_us_keyboard() -> IpcResult<()> {
     #[cfg(windows)]
     {
-        blocking_cmd(wt_add_us).await.map_err(input_method_error)
+        blocking_cmd(|| run_unvirtualized(RegistryOp::AddUsKeyboard).map(drop))
+            .await
+            .map_err(input_method_error)
     }
     #[cfg(not(windows))]
     {
@@ -169,9 +170,11 @@ pub async fn open_input_method_settings(id: String, name: String) -> IpcResult<(
 pub async fn disable_chs_simplified_traditional_hotkey() -> IpcResult<()> {
     #[cfg(windows)]
     {
-        blocking_cmd(wt_disable_hotkey)
-            .await
-            .map_err(input_method_error)
+        blocking_cmd(|| {
+            run_unvirtualized(RegistryOp::DisableChsSimplifiedTraditionalHotkey).map(drop)
+        })
+        .await
+        .map_err(input_method_error)
     }
     #[cfg(not(windows))]
     {

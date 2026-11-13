@@ -34,11 +34,16 @@ npm run "build window msix"
 - 支持联系：https://github.com/xmx-emm/mxtools/issues
 - 类别：实用工具和工具（Utilities & tools）；价格：免费，无应用内购买。
 
-受限功能需要填写说明，可参考以下内容：
+清单只声明 `internetClient` 和一个受限功能 `runFullTrust`，说明可填：
 
 - `runFullTrust`：桌面 Win32 应用（Tauri/WebView2），需要完整信任才能运行。
-- `allowElevation`：网络修复、远程桌面、文件夹共享等系统设置需要经用户 UAC 确认后，以管理员身份重新启动。
-- `unvirtualizedResources`：应用修改游戏（Apex、PUBG）位于 `%LOCALAPPDATA%` 的配置文件，以及游戏读取的 HKCU 设置。这些写入必须对游戏本身可见，因此关闭了写入虚拟化。
+
+不要再添加 `allowElevation`、`unvirtualizedResources` 或其他受限功能：个人开发者账号申请这些功能会按政策 10.6.3 被拒（`tests/scripts/msix-manifest.test.ts` 会拦截）。替代做法：
+
+- 管理员功能（网络修复、远程桌面、文件夹共享等）由用户点击后经 UAC `runas` 以管理员身份重新启动，与 PowerShell 商店版相同，不需要 `allowElevation`。
+- 包内写 HKCU 会被重定向到应用私有副本。输入法、右键菜单、用户代理清理这类必须让系统和其他程序看到的 HKCU 写入，经 `src-tauri/src/package_breakaway.rs` 以“脱离包容器”的子进程执行。游戏配置文件是修改已有文件，不受虚拟化影响。
+
+被拒后重新提交：提高版本号后重新打包上传，在“认证说明”里写明已移除 `allowElevation` 和 `unvirtualizedResources`，只保留 `runFullTrust`。
 
 ### 商店描述（中文）
 
@@ -115,7 +120,7 @@ python scripts/make-store-art.py --version 0.1.3
 ### 提交前自检（WACK）
 
 - 在本机用 Windows App Certification Kit 测试已旁加载的包（见第 5 节），重点看“包合规性”“受限功能”“二进制检查”。
-- 全信任桌面应用的部分 WACK 警告（如 `allowElevation`、WebView2 未打包）属于预期，不会单独导致拒审；失败项必须修复。
+- “受限功能”一项只应出现 `runFullTrust`。WebView2 未打包等警告属于全信任桌面应用的预期情况；失败项必须修复。
 - 确认安装后能正常启动、卸载后无残留进程；首次启动不需要管理员权限。
 
 ## 4. 商店版行为差异
@@ -138,3 +143,8 @@ signtool sign /fd SHA256 /sha1 $cert.Thumbprint <msix>
 ```
 
 签名后，把证书导入“受信任的人”存储，再双击 `.msix` 安装。
+
+安装后重点验证：
+
+- 管理员功能会弹出 UAC，确认后重新启动并能完成操作。
+- 输入法排序/添加/删除、右键菜单开关、网络修复的“清除用户代理”“关闭 WinINet 代理”在注销或重启后仍然生效，并且在系统设置/注册表编辑器里可见（说明写进了真实 HKCU）。

@@ -486,8 +486,17 @@ noncommercial mirrors and public modified versions are allowed.
   `auto-launch` and `minisign-verify` directly reuse versions already in the lockfile.
 - Microsoft Store MSIX: `npm run "build window msix"` (`scripts/build-msix.mjs`)
   builds the release exe, renders `AppxManifest.xml` via `scripts/msix-manifest.mjs`
-  (Partner Center identity by default, `MXTOOLS_MSIX_*` env overrides; full trust, allowElevation, write
-  virtualization disabled) and packs an unsigned `.msix` with the SDK makeappx.
+  (Partner Center identity by default, `MXTOOLS_MSIX_*` env overrides; the only
+  restricted capability is `runFullTrust`, because Store policy 10.6.3 rejected
+  `allowElevation` and `unvirtualizedResources`) and packs an unsigned `.msix`
+  with the SDK makeappx. Admin features still relaunch through the user-initiated
+  UAC `runas` path. Because HKCU writes are virtualized inside the package,
+  `package_breakaway::run_unvirtualized` sends allowlisted HKCU writes (input
+  method changes, Explorer context-menu changes, user/WinINet proxy cleanup) to
+  a copy of the exe started with the desktop-app breakaway policy
+  (`--unvirtualized-registry-helper <hex JSON>`, result on stdout); unpackaged
+  builds run them in-process. New HKCU writes that other programs must see
+  belong in that allowlist.
   `app_info::is_packaged_app()` (package identity) reports distribution `store`,
   turns the updater to Store availability and disables Run-key autostart.
   The frontend reads it through `isStoreBuild()` / `useIsStoreBuild()` in

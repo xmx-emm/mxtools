@@ -30,6 +30,11 @@ function xml(value) {
     .replaceAll('"', '&quot;');
 }
 
+// runFullTrust is the only restricted capability. Individual publishers cannot
+// get allowElevation or unvirtualizedResources approved (Store policy 10.6.3),
+// so admin pages relaunch through a user-initiated UAC runas, and HKCU writes
+// other programs must see run outside the package container
+// (src-tauri/src/package_breakaway.rs).
 export function renderAppxManifest({
   version,
   executable,
@@ -49,9 +54,8 @@ export function renderAppxManifest({
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
-  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap3 desktop desktop6 rescap">
+  IgnorableNamespaces="uap uap3 desktop rescap">
   <Identity
     Name="${xml(identity.name)}"
     Publisher="${xml(identity.publisher)}"
@@ -61,10 +65,6 @@ export function renderAppxManifest({
     <DisplayName>${xml(displayName)}</DisplayName>
     <PublisherDisplayName>${xml(identity.publisherDisplayName)}</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
-    <!-- The app edits game configs under %LOCALAPPDATA% and HKCU settings
-         that other programs read; virtualized writes would be invisible to them. -->
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
   </Properties>
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.18362.0" MaxVersionTested="10.0.26100.0" />
@@ -93,10 +93,6 @@ export function renderAppxManifest({
   <Capabilities>
     <Capability Name="internetClient" />
     <rescap:Capability Name="runFullTrust" />
-    <!-- Sensitive pages relaunch through UAC (runas). -->
-    <rescap:Capability Name="allowElevation" />
-    <!-- Required by the desktop6 write-virtualization opt-outs above. -->
-    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>
 `;

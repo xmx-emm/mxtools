@@ -15,7 +15,7 @@ describe('msix manifest', () => {
     expect(() => msixVersion('70000.0.0')).toThrow();
   });
 
-  it('declares a full-trust app with Store-owned identity and no write virtualization', () => {
+  it('declares a full-trust app with Store-owned identity and no other restricted capability', () => {
     const xml = renderAppxManifest({
       ...base,
       identity: {name: 'Publisher.MxTools', publisher: 'CN=ABCD-1234', publisherDisplayName: 'emm'},
@@ -25,10 +25,11 @@ describe('msix manifest', () => {
     expect(xml).toContain('Version="0.1.3.0"');
     expect(xml).toContain('Executable="mxtools.exe" EntryPoint="Windows.FullTrustApplication"');
     expect(xml).toContain('<rescap:Capability Name="runFullTrust" />');
-    expect(xml).toContain('<rescap:Capability Name="allowElevation" />');
-    expect(xml).toContain('<rescap:Capability Name="unvirtualizedResources" />');
-    expect(xml).toContain('<desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>');
-    expect(xml).toContain('<desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>');
+    // Store policy 10.6.3 denied these for an individual publisher.
+    expect(xml.match(/<rescap:Capability /g)).toHaveLength(1);
+    expect(xml).not.toContain('allowElevation');
+    expect(xml).not.toContain('unvirtualizedResources');
+    expect(xml).not.toContain('desktop6');
   });
 
   it('escapes text and rejects malformed identities', () => {
