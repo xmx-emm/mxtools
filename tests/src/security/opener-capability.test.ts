@@ -31,6 +31,7 @@ describe('external URL capability', () => {
       'https://steamdb.info/*',
       'https://account.live.com/*',
       'https://apex.0w0.online/*',
+      'https://mxtools.0w0.online/presets/*',
       'steam://rungameid/*',
       'steam://validate/*',
       'steam://open/settings/downloads',
