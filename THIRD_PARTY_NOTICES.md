@@ -1,7 +1,7 @@
 # Third-party notices and rights scope
 
-The root `LICENSE` applies only to original MxTools material for which 小萌新
-(`xmx-emm`) owns the relevant rights. It does not replace or restrict licenses
+The root `LICENSE` (MIT License) applies only to original MxTools material for
+which 小萌新 (`xmx-emm`) owns the relevant rights. It does not replace or restrict licenses
 that apply to third-party code, models, images, documentation, product names,
 or trademarks.
 

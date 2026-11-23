@@ -19,6 +19,14 @@ describe('auxiliary window capabilities', () => {
     expect(permissions.windows).toContain('repair-apex-launch-window');
   });
 
+  it('maps Edge sign-in repair to an independent non-restored window route', () => {
+    expect(permissions.windows).toContain('repair-edge-window');
+    expect(routerSource).toContain("'/repair-edge': 'edge'");
+    expect(routerSource).toContain("path: '/repair-edge', component: AppRepairPage");
+    expect(restoreHashSource).toContain("'/repair-edge'");
+    expect(windowsSource).toContain("route: 'repair-edge'");
+  });
+
   it('maps network repair to an independent non-restored window route', () => {
     expect(routerSource).toContain("'/repair-network': 'network'");
     expect(routerSource).toContain("path: '/repair-network', component: NetworkRepairPage");

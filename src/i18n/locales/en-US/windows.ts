@@ -7,6 +7,7 @@ export const windowsMessages = {
     targets: {
       store: 'Microsoft Store',
       onedrive: 'OneDrive',
+      edge: 'Edge sign-in',
       iconCache: 'Blank icons',
       network: 'Network repair',
       apexLaunch: 'Apex Launch Repair',
@@ -18,6 +19,7 @@ export const windowsMessages = {
       systemSubtitle: 'Handle network, Windows desktop, and File Explorer problems.',
       storeDescription: 'Fix launch, download, installation, and update problems.',
       onedriveDescription: 'Fix launch, sync, and client component problems.',
+      edgeDescription: 'Fix Edge Microsoft account sign-in errors such as 0x80190001, blank or endlessly loading sign-in windows.',
       iconCacheDescription: 'Rebuild the icon cache to fix blank desktop or File Explorer icons.',
       networkDescription: 'Check proxy variables, system proxies, DNS, and basic connectivity.',
       gameTitle: 'Game repair',
@@ -64,6 +66,7 @@ export const windowsMessages = {
     safety: {
       store: 'Deep repair resets Microsoft Store local app data and cache, so you may need to sign in again. It never uninstalls Microsoft Store.',
       onedrive: 'Resetting OneDrive does not delete cloud or local files, but it rebuilds sync settings and may trigger a full sync.',
+      edge: 'Repair restores sign-in services and components and clears the Windows token cache, so you will need to sign in to Edge again. Browsing data and added accounts are not deleted.',
     },
     adminHint: 'System service and package registration repairs are combined into one Windows administrator prompt.',
     forceHint: 'Deep repair can resolve cache or sync-engine problems that checks cannot directly identify.',
@@ -108,6 +111,16 @@ export const windowsMessages = {
           healthy: 'Download and Windows Update services are not disabled.',
           disabled: 'These update services are disabled: {services}',
           unavailable: 'These update services could not be read: {services}',
+        },
+      },
+      store_loopback_proxy: {
+        title: 'Local proxy loopback access',
+        description: 'When the system proxy points to this machine (such as 127.0.0.1), check that the Store may reach loopback addresses.',
+        details: {
+          noLoopbackProxy: 'The system proxy does not point to a local address; no loopback exemption is needed.',
+          exempted: 'The Store may reach the local proxy {proxy}.',
+          notExempted: 'The system proxy points to {proxy}, but these components cannot reach loopback addresses, so the Store fails to initialize: {apps}',
+          unavailable: 'The system proxy points to {proxy}, but the loopback exemption list could not be read.',
         },
       },
       store_cache_tool: {
@@ -161,6 +174,50 @@ export const windowsMessages = {
         details: {
           configured: '{count} OneDrive account configurations were detected.',
           notConfigured: 'No OneDrive account is configured yet; sign in after the first launch.',
+        },
+      },
+      edge_installation: {
+        title: 'Microsoft Edge installation',
+        description: 'Checks whether Microsoft Edge is installed.',
+        details: {
+          installed: 'Microsoft Edge found: {path}',
+          missing: 'Microsoft Edge was not found; reinstall it from the official site.',
+        },
+      },
+      edge_login_services: {
+        title: 'Account sign-in services',
+        description: 'Checks Web Account Manager (TokenBroker) and Microsoft Account Sign-in Assistant (wlidsvc).',
+        details: {
+          healthy: 'Account sign-in services are not disabled.',
+          disabled: 'These sign-in services are disabled, so Edge cannot sign in: {services}',
+          unavailable: 'Could not read these sign-in services: {services}',
+        },
+      },
+      edge_broker_packages: {
+        title: 'Sign-in component registration',
+        description: 'Checks that the AAD broker and Accounts control system components are registered.',
+        details: {
+          healthy: 'Sign-in components are registered correctly.',
+          unhealthy: 'These sign-in components have problems: {apps}',
+          unavailable: 'Could not confirm sign-in component state; re-registering may help.',
+        },
+      },
+      edge_broker_loopback: {
+        title: 'Local proxy loopback access',
+        description: 'When the system proxy points to this PC (such as 127.0.0.1), sign-in components cannot reach it by default and fail with 0x80190001.',
+        details: {
+          noLoopbackProxy: 'The system proxy does not point to this PC; no loopback exemption is needed.',
+          exempted: 'Sign-in components may reach the local proxy {proxy}.',
+          notExempted: 'The system proxy points to {proxy}, but these sign-in components cannot reach loopback addresses: {apps}',
+          unavailable: 'The system proxy points to {proxy}, but the loopback exemption list could not be read.',
+        },
+      },
+      edge_tls: {
+        title: 'TLS 1.2 protocol',
+        description: 'Checks that Internet Options enable TLS 1.2, which Microsoft sign-in requires.',
+        details: {
+          enabled: 'TLS 1.2 is enabled (or the system default is used).',
+          tls12Disabled: 'Internet Options do not enable TLS 1.2 (current value {value}), so Microsoft sign-in servers cannot be reached.',
         },
       },
     },

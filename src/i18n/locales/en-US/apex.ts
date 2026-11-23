@@ -116,6 +116,8 @@ export const apexMessages = {
       commentPlaceholder: 'Write a comment…',
       commentSubmit: 'Post',
       replyAction: 'Reply',
+      remainingRepliesOnWebsite: 'View remaining replies on website',
+      invalidPresetLink: 'Invalid preset link. Refresh the list and try again.',
       replying: 'Replying to a comment',
       commentNeedLogin: 'Sign in to comment or report',
       commentSuccess: 'Comment posted',

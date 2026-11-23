@@ -62,6 +62,7 @@ export const RESTORE_LAST_ROUTE_EXCLUDED_PATHS: readonly string[] = [
   '/apex-config-export',
   '/repair-store',
   '/repair-onedrive',
+  '/repair-edge',
   '/repair-icon-cache',
   '/repair-network',
   '/repair-apex-launch',
@@ -70,6 +71,7 @@ export const RESTORE_LAST_ROUTE_EXCLUDED_PATHS: readonly string[] = [
 const REPAIR_TOOL_ROUTE_TARGETS = {
   '/repair-store': 'store',
   '/repair-onedrive': 'onedrive',
+  '/repair-edge': 'edge',
   '/repair-icon-cache': 'icon-cache',
   '/repair-network': 'network',
   '/repair-apex-launch': 'apex-launch',
@@ -146,6 +148,12 @@ const windows_tools: ToolChild[] = [
         name: 'OneDrive Repair',
         nameKey: 'appRepair.targets.onedrive',
         icon: 'mdi-microsoft-onedrive',
+      },
+      {
+        path: '/repair-edge',
+        name: 'Edge Login Repair',
+        nameKey: 'appRepair.targets.edge',
+        icon: 'mdi-microsoft-edge',
       },
       {
         path: '/repair-icon-cache',
@@ -227,6 +235,7 @@ const routes = [
   { path: '/apex-config-import', component: ApexConfigImportWindowView },
   { path: '/repair-store', component: AppRepairPage, meta: {repairToolTarget: 'store'} },
   { path: '/repair-onedrive', component: AppRepairPage, meta: {repairToolTarget: 'onedrive'} },
+  { path: '/repair-edge', component: AppRepairPage, meta: {repairToolTarget: 'edge'} },
   { path: '/repair-icon-cache', component: AppRepairPage, meta: {repairToolTarget: 'icon-cache'} },
   { path: '/repair-network', component: NetworkRepairPage, meta: {repairToolTarget: 'network'} },
   {

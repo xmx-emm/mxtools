@@ -32,6 +32,7 @@ import {
 import {snapshotDetails, type SnapshotBlock} from '@/utils/game/apex_snapshot_details.ts';
 import ApexSnapshotSection from './ApexSnapshotSection.vue';
 import {openApexConfigSnapshotWindow} from '@/utils/windows.ts';
+import {openOnlinePresetComments} from '@/utils/game/apex_online_preset_link.ts';
 
 const props = defineProps<{modelValue: boolean}>();
 const emit = defineEmits<{(event: 'update:modelValue', value: boolean): void}>();
@@ -245,6 +246,14 @@ async function toggle_comments(preset: OnlinePresetListItem) {
     if (request_id === comments_request_id && expanded_id.value === preset.id) toast_error(error);
   } finally {
     if (request_id === comments_request_id) comments_loading.value = false;
+  }
+}
+
+async function view_remaining_replies(presetId: string) {
+  try {
+    if (!await openOnlinePresetComments(presetId)) toast.error(t('apex.onlinePresets.invalidPresetLink'));
+  } catch (error) {
+    toast_error(error);
   }
 }
 
@@ -602,6 +611,14 @@ async function submit_report() {
                       </span>
                       <p class="online-preset-comment-body">{{ child.body }}</p>
                     </div>
+                    <button
+                      v-if="comment.childrenHasMore === true"
+                      type="button"
+                      class="online-preset-link"
+                      @click="view_remaining_replies(preset.id)"
+                    >
+                      {{ t('apex.onlinePresets.remainingRepliesOnWebsite') }}
+                    </button>
                   </div>
                 </template>
 

@@ -26,7 +26,7 @@ export type OnlineDeviceLoginPoll =
   | {status: 'expired'}
   | {status: 'approved'; account: OnlineAccount};
 
-/** 在线预设（apex.0w0.online /presets） */
+/** 在线预设（mxtools.0w0.online /api/v1/presets；账号由 Apex 授权） */
 
 export type OnlinePresetScope = 'launchOptions' | 'videoConfig' | 'gameSettings';
 
@@ -58,6 +58,8 @@ export interface OnlinePresetComment {
   body: string;
   createdAt: string;
   children?: OnlinePresetComment[];
+  childrenHasMore?: boolean;
+  childrenNextCursor?: string | null;
 }
 
 export interface OnlinePresetListQuery {

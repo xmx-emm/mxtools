@@ -10,6 +10,7 @@ static APP_REPAIR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 enum AppRepairTarget {
     Store,
     OneDrive,
+    Edge,
 }
 
 impl AppRepairTarget {
@@ -17,6 +18,7 @@ impl AppRepairTarget {
         match value {
             "store" => Ok(Self::Store),
             "onedrive" => Ok(Self::OneDrive),
+            "edge" => Ok(Self::Edge),
             _ => Err(app_repair_error(
                 "invalid_target",
                 "Unsupported application repair target",
@@ -31,6 +33,7 @@ impl AppRepairTarget {
                 "store_registration",
                 "store_appx_services",
                 "store_update_services",
+                "store_loopback_proxy",
                 "store_cache_tool",
             ],
             Self::OneDrive => &[
@@ -39,6 +42,13 @@ impl AppRepairTarget {
                 "onedrive_cloud_files",
                 "onedrive_process",
                 "onedrive_accounts",
+            ],
+            Self::Edge => &[
+                "edge_installation",
+                "edge_login_services",
+                "edge_broker_packages",
+                "edge_broker_loopback",
+                "edge_tls",
             ],
         }
     }
@@ -49,6 +59,7 @@ impl AppRepairTarget {
                 "enable_store_services",
                 "enable_update_services",
                 "reregister_store",
+                "exempt_store_loopback",
                 "reset_store",
             ],
             Self::OneDrive => &[
@@ -56,6 +67,13 @@ impl AppRepairTarget {
                 "enable_cldflt",
                 "start_onedrive",
                 "reset_onedrive",
+            ],
+            Self::Edge => &[
+                "enable_login_services",
+                "reregister_broker",
+                "exempt_broker_loopback",
+                "enable_tls12",
+                "reset_token_cache",
             ],
         }
     }
@@ -147,6 +165,110 @@ fn enable_service_registry_command(service: &str) -> String {
     )
 }
 
+/// Microsoft Store 及其登录/购买组件的包族名。UWP AppContainer 默认禁止访问
+/// 本机回环地址，系统代理指向 127.0.0.1 时它们必须被加入回环豁免才能联网。
+const STORE_LOOPBACK_FAMILIES: &[&str] = &[
+    "Microsoft.WindowsStore_8wekyb3d8bbwe",
+    "Microsoft.StorePurchaseApp_8wekyb3d8bbwe",
+    "Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy",
+    "Microsoft.AccountsControl_cw5n1h2txyewy",
+];
+
+fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim().trim_start_matches('[');
+    let host = host.split(']').next().unwrap_or(host);
+    let host = if host.matches(':').count() == 1 {
+        host.split(':').next().unwrap_or(host)
+    } else {
+        host
+    };
+    let host = host.to_ascii_lowercase();
+    host == "localhost" || host == "::1" || host.starts_with("127.")
+}
+
+/// 判断 WinINET `ProxyServer` 值（`host:port` 或 `http=host:port;https=...`）
+/// 是否指向本机回环地址。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_loopback_proxy_server(value: &str) -> bool {
+    value
+        .split(';')
+        .map(|entry| entry.rsplit('=').next().unwrap_or(entry).trim())
+        .filter(|entry| !entry.is_empty())
+        .any(|entry| {
+            let entry = entry.split("://").last().unwrap_or(entry);
+            is_loopback_host(entry.split('/').next().unwrap_or(entry))
+        })
+}
+
+/// 判断 PAC 地址（`AutoConfigURL`）是否由本机回环地址提供。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_loopback_pac_url(value: &str) -> bool {
+    let rest = value.trim().split("://").nth(1).unwrap_or("");
+    !rest.is_empty() && is_loopback_host(rest.split('/').next().unwrap_or(rest))
+}
+
+/// Edge 登录走 Windows Web Account Manager（WAM），真正联网的是 AAD 登录代理
+/// 与账户控件；微软账户登录页本身由 CloudExperienceHost 承载。任一无法访问
+/// 本机代理时，Edge 登录框会报 0x80190001（HTTP_E_STATUS_UNEXPECTED）。
+const EDGE_LOGIN_LOOPBACK_FAMILIES: &[&str] = &[
+    "Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy",
+    "Microsoft.AccountsControl_cw5n1h2txyewy",
+    "Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy",
+];
+
+/// WinINET `SecureProtocols` 中 TLS 1.2 的位。
+const SECURE_PROTOCOL_TLS12: u32 = 0x800;
+
+/// 列出 `CheckNetIsolation LoopbackExempt -s` 输出中缺失的包族名。
+/// 包族名是 ASCII，按小写子串匹配即可兼容任意系统语言的输出。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn missing_loopback_families(
+    exempt_list_output: &str,
+    families: &'static [&'static str],
+) -> Vec<&'static str> {
+    let output = exempt_list_output.to_ascii_lowercase();
+    families
+        .iter()
+        .copied()
+        .filter(|family| !output.contains(&family.to_ascii_lowercase()))
+        .collect()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn loopback_exempt_commands(families: &[&str]) -> Vec<String> {
+    families
+        .iter()
+        .map(|family| format!("CheckNetIsolation.exe LoopbackExempt -a -n={family}"))
+        .collect()
+}
+
+#[cfg(test)]
+fn missing_store_loopback_families(exempt_list_output: &str) -> Vec<&'static str> {
+    missing_loopback_families(exempt_list_output, STORE_LOOPBACK_FAMILIES)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn store_loopback_exempt_commands() -> Vec<String> {
+    loopback_exempt_commands(STORE_LOOPBACK_FAMILIES)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn edge_login_loopback_exempt_commands() -> Vec<String> {
+    loopback_exempt_commands(EDGE_LOGIN_LOOPBACK_FAMILIES)
+}
+
+/// 用户显式配置的 `SecureProtocols` 未启用 TLS 1.2 时，WAM 无法与
+/// login.live.com 握手。未配置（`None`）表示使用系统默认值，视为正常。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn secure_protocols_missing_tls12(value: Option<u32>) -> bool {
+    value.is_some_and(|value| value & SECURE_PROTOCOL_TLS12 == 0)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn secure_protocols_with_tls12(value: u32) -> u32 {
+    value | SECURE_PROTOCOL_TLS12
+}
+
 fn validate_check(target: AppRepairTarget, check_id: &str) -> IpcResult<()> {
     if target.check_ids().contains(&check_id) {
         Ok(())
@@ -227,6 +349,12 @@ mod windows_impl {
     const STORE_PACKAGE_SCRIPT: &str = "$package = Get-AppxPackage -Name Microsoft.WindowsStore -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -eq $package) { 'missing' } else { 'present' }";
     const STORE_REGISTRATION_SCRIPT: &str = "$package = Get-AppxPackage -Name Microsoft.WindowsStore -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -eq $package) { 'missing' } elseif ($package.Status -ne 'Ok') { 'unhealthy|' + [string]$package.Status } elseif (-not (Test-Path -LiteralPath (Join-Path $package.InstallLocation 'AppxManifest.xml'))) { 'manifest_missing' } else { 'healthy' }";
     const REREGISTER_STORE_COMMAND: &str = "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"$package = Get-AppxPackage -AllUsers -Name Microsoft.WindowsStore -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -eq $package) { exit 2 }; Add-AppxPackage -DisableDevelopmentMode -Register (Join-Path $package.InstallLocation 'AppxManifest.xml') -ErrorAction Stop\"";
+    const BROKER_PACKAGES_SCRIPT: &str = "$bad = @(); foreach ($name in 'Microsoft.AAD.BrokerPlugin', 'Microsoft.AccountsControl') { $package = Get-AppxPackage -Name $name -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -eq $package) { $bad += $name + ' (missing)' } elseif ($package.Status -ne 'Ok') { $bad += $name + ' (' + [string]$package.Status + ')' } elseif (-not (Test-Path -LiteralPath (Join-Path $package.InstallLocation 'AppxManifest.xml'))) { $bad += $name + ' (manifest)' } }; if ($bad.Count -eq 0) { 'healthy' } else { 'issues|' + ($bad -join ', ') }";
+    /// 登录代理是 SystemApps 下的系统应用，按当前用户重新注册即可，不需要管理员。
+    const REREGISTER_BROKER_SCRIPT: &str = "foreach ($family in 'Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy', 'Microsoft.AccountsControl_cw5n1h2txyewy') { $manifest = Join-Path $env:SystemRoot ('SystemApps\\' + $family + '\\AppxManifest.xml'); if (-not (Test-Path -LiteralPath $manifest)) { exit 2 }; Add-AppxPackage -DisableDevelopmentMode -Register $manifest -ErrorAction Stop }";
+    const EDGE_LOGIN_SERVICES: &[&str] = &["TokenBroker", "wlidsvc"];
+    const INTERNET_SETTINGS_KEY: &str =
+        r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
     const RESET_STORE_SCRIPT: &str = "$package = Get-AppxPackage -Name Microsoft.WindowsStore -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -eq $package) { exit 2 }; $reset = Get-Command Reset-AppxPackage -ErrorAction SilentlyContinue; if ($null -ne $reset) { $package | Reset-AppxPackage -ErrorAction Stop }; $process = Start-Process -FilePath 'wsreset.exe' -Wait -PassThru; if ($null -eq $process -or $process.ExitCode -ne 0) { exit 3 }";
 
     fn command_output(program: &str, args: &[&str]) -> Result<Output, String> {
@@ -353,6 +481,134 @@ mod windows_impl {
             },
             if present { "available" } else { "missing" },
         )
+    }
+
+    /// 当前用户 WinINET 代理（含 PAC）若指向本机回环地址，返回该地址。
+    fn loopback_user_proxy() -> Option<String> {
+        let key = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+            .ok()?;
+        let enabled = key.get_value::<u32, _>("ProxyEnable").unwrap_or(0) == 1;
+        if enabled {
+            if let Ok(server) = key.get_value::<String, _>("ProxyServer") {
+                if super::is_loopback_proxy_server(&server) {
+                    return Some(server);
+                }
+            }
+        }
+        key.get_value::<String, _>("AutoConfigURL")
+            .ok()
+            .filter(|url| super::is_loopback_pac_url(url))
+    }
+
+    fn check_loopback_proxy(
+        id: &str,
+        families: &'static [&'static str],
+        repair_action: &str,
+    ) -> AppRepairCheckResult {
+        let Some(proxy) = loopback_user_proxy() else {
+            return AppRepairCheckResult::new(id, AppRepairCheckStatus::Pass, "noLoopbackProxy");
+        };
+        let output = match command_output("CheckNetIsolation.exe", &["LoopbackExempt", "-s"]) {
+            Ok(output) if output.status.success() => decode_process_output(&output.stdout),
+            _ => {
+                return AppRepairCheckResult::new(id, AppRepairCheckStatus::Warning, "unavailable")
+                    .with_param("proxy", proxy)
+                    .repair(repair_action, true)
+            }
+        };
+        let missing = super::missing_loopback_families(&output, families);
+        if missing.is_empty() {
+            AppRepairCheckResult::new(id, AppRepairCheckStatus::Pass, "exempted")
+                .with_param("proxy", proxy)
+        } else {
+            AppRepairCheckResult::new(id, AppRepairCheckStatus::Error, "notExempted")
+                .with_param("proxy", proxy)
+                .with_param("apps", missing.join(", "))
+                .repair(repair_action, true)
+        }
+    }
+
+    fn check_edge_installation() -> AppRepairCheckResult {
+        const ID: &str = "edge_installation";
+        let path = first_existing([
+            env_path(
+                "ProgramFiles(x86)",
+                &["Microsoft", "Edge", "Application", "msedge.exe"],
+            ),
+            env_path(
+                "ProgramFiles",
+                &["Microsoft", "Edge", "Application", "msedge.exe"],
+            ),
+            env_path(
+                "LOCALAPPDATA",
+                &["Microsoft", "Edge", "Application", "msedge.exe"],
+            ),
+        ]);
+        match path {
+            Some(path) => AppRepairCheckResult::new(ID, AppRepairCheckStatus::Pass, "installed")
+                .with_param("path", path.to_string_lossy().to_string()),
+            None => AppRepairCheckResult::new(ID, AppRepairCheckStatus::Warning, "missing"),
+        }
+    }
+
+    fn check_edge_broker_packages() -> AppRepairCheckResult {
+        const ID: &str = "edge_broker_packages";
+        match run_powershell(BROKER_PACKAGES_SCRIPT) {
+            Ok(value) if value == "healthy" => {
+                AppRepairCheckResult::new(ID, AppRepairCheckStatus::Pass, "healthy")
+            }
+            Ok(value) if value.starts_with("issues|") => {
+                AppRepairCheckResult::new(ID, AppRepairCheckStatus::Error, "unhealthy")
+                    .with_param("apps", value.trim_start_matches("issues|"))
+                    .repair("reregister_broker", false)
+            }
+            _ => AppRepairCheckResult::new(ID, AppRepairCheckStatus::Warning, "unavailable")
+                .repair("reregister_broker", false),
+        }
+    }
+
+    fn user_secure_protocols() -> Option<u32> {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(INTERNET_SETTINGS_KEY)
+            .ok()?
+            .get_value::<u32, _>("SecureProtocols")
+            .ok()
+    }
+
+    fn check_edge_tls() -> AppRepairCheckResult {
+        const ID: &str = "edge_tls";
+        let value = user_secure_protocols();
+        if super::secure_protocols_missing_tls12(value) {
+            AppRepairCheckResult::new(ID, AppRepairCheckStatus::Error, "tls12Disabled")
+                .with_param("value", format!("0x{:X}", value.unwrap_or_default()))
+                .repair("enable_tls12", false)
+        } else {
+            AppRepairCheckResult::new(ID, AppRepairCheckStatus::Pass, "enabled")
+        }
+    }
+
+    fn enable_user_tls12() -> Result<(), String> {
+        let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(INTERNET_SETTINGS_KEY)
+            .map_err(|error| error.to_string())?;
+        let current = key.get_value::<u32, _>("SecureProtocols").unwrap_or(0);
+        key.set_value(
+            "SecureProtocols",
+            &super::secure_protocols_with_tls12(current),
+        )
+        .map_err(|error| error.to_string())
+    }
+
+    /// 清空 WAM 令牌缓存（`%LOCALAPPDATA%\Microsoft\TokenBroker\Cache`）。
+    /// 只删缓存，不会移除已添加到 Windows 的账户。
+    fn reset_token_cache() -> Result<(), String> {
+        let cache = env_path("LOCALAPPDATA", &["Microsoft", "TokenBroker", "Cache"])
+            .ok_or_else(|| "LOCALAPPDATA missing".to_string())?;
+        if !cache.exists() {
+            return Ok(());
+        }
+        std::fs::remove_dir_all(&cache).map_err(|error| error.to_string())
     }
 
     fn env_path(name: &str, suffix: &[&str]) -> Option<PathBuf> {
@@ -532,12 +788,28 @@ mod windows_impl {
             (AppRepairTarget::Store, "store_update_services") => {
                 check_services(check_id, &["BITS", "wuauserv"], "enable_update_services")
             }
+            (AppRepairTarget::Store, "store_loopback_proxy") => check_loopback_proxy(
+                check_id,
+                super::STORE_LOOPBACK_FAMILIES,
+                "exempt_store_loopback",
+            ),
             (AppRepairTarget::Store, "store_cache_tool") => check_store_cache_tool(),
             (AppRepairTarget::OneDrive, "onedrive_installation") => check_onedrive_installation(),
             (AppRepairTarget::OneDrive, "onedrive_policy") => check_onedrive_policy(),
             (AppRepairTarget::OneDrive, "onedrive_cloud_files") => check_onedrive_cloud_files(),
             (AppRepairTarget::OneDrive, "onedrive_process") => check_onedrive_process(),
             (AppRepairTarget::OneDrive, "onedrive_accounts") => check_onedrive_accounts(),
+            (AppRepairTarget::Edge, "edge_installation") => check_edge_installation(),
+            (AppRepairTarget::Edge, "edge_login_services") => {
+                check_services(check_id, EDGE_LOGIN_SERVICES, "enable_login_services")
+            }
+            (AppRepairTarget::Edge, "edge_broker_packages") => check_edge_broker_packages(),
+            (AppRepairTarget::Edge, "edge_broker_loopback") => check_loopback_proxy(
+                check_id,
+                super::EDGE_LOGIN_LOOPBACK_FAMILIES,
+                "exempt_broker_loopback",
+            ),
+            (AppRepairTarget::Edge, "edge_tls") => check_edge_tls(),
             _ => AppRepairCheckResult::new(check_id, AppRepairCheckStatus::Warning, "unavailable"),
         }
     }
@@ -559,6 +831,9 @@ mod windows_impl {
             }
             "enable_update_services" => disabled_service_commands(&["BITS", "wuauserv"]),
             "reregister_store" => vec![REREGISTER_STORE_COMMAND.to_string()],
+            "exempt_store_loopback" => super::store_loopback_exempt_commands(),
+            "enable_login_services" => disabled_service_commands(EDGE_LOGIN_SERVICES),
+            "exempt_broker_loopback" => super::edge_login_loopback_exempt_commands(),
             "enable_cldflt" => vec!["sc.exe config CldFlt start= auto".to_string()],
             _ => Vec::new(),
         }
@@ -570,6 +845,9 @@ mod windows_impl {
             "enable_store_services"
                 | "enable_update_services"
                 | "reregister_store"
+                | "exempt_store_loopback"
+                | "enable_login_services"
+                | "exempt_broker_loopback"
                 | "enable_cldflt"
         )
     }
@@ -605,6 +883,9 @@ mod windows_impl {
     fn run_user_action(action: &str) -> Result<bool, String> {
         match action {
             "reset_store" => run_powershell(RESET_STORE_SCRIPT).map(|_| false),
+            "reregister_broker" => run_powershell(REREGISTER_BROKER_SCRIPT).map(|_| false),
+            "enable_tls12" => enable_user_tls12().map(|_| false),
+            "reset_token_cache" => reset_token_cache().map(|_| false),
             "install_onedrive" => {
                 let setup =
                     onedrive_setup().ok_or_else(|| "OneDriveSetup.exe missing".to_string())?;
@@ -718,6 +999,20 @@ mod tests {
         include!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../tests/rust/src-tauri/app_repair_service_commands.rs"
+        ));
+    }
+
+    mod store_loopback {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/rust/src-tauri/app_repair_store_loopback.rs"
+        ));
+    }
+
+    mod edge_login {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/rust/src-tauri/app_repair_edge_login.rs"
         ));
     }
 

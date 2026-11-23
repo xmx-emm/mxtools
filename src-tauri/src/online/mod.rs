@@ -1,4 +1,4 @@
-//! apex.0w0.online 在线服务客户端（设备码登录、账号态）。
+//! 在线服务：Apex 账号授权与 mxtools-web 预设社区使用独立 API 地址。
 //!
 //! 所有 HTTP 请求走 Rust 侧 reqwest：不受 WebView CORS 限制，
 //! 令牌也不进入前端 localStorage。
@@ -14,6 +14,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 const DEFAULT_API_BASE: &str = "https://apex.0w0.online/api/v1";
+const DEFAULT_PRESET_API_BASE: &str = "https://mxtools.0w0.online/api/v1";
 
 #[cfg(debug_assertions)]
 fn normalize_api_base_override(value: &str) -> Option<String> {
@@ -48,6 +49,18 @@ pub(crate) fn api_base() -> String {
     }
 
     DEFAULT_API_BASE.to_string()
+}
+
+/// 预设由 mxtools-web 持有；账号服务及已有凭据保持原有授权边界。
+pub(crate) fn preset_api_base() -> String {
+    #[cfg(debug_assertions)]
+    if let Some(value) = std::env::var("MXTOOLS_PRESET_API_BASE")
+        .ok()
+        .and_then(|value| normalize_api_base_override(&value))
+    {
+        return value;
+    }
+    DEFAULT_PRESET_API_BASE.to_string()
 }
 
 pub(crate) fn http_client() -> IpcResult<reqwest::Client> {

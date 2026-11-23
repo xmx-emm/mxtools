@@ -93,6 +93,12 @@ const catalogGroups: readonly CatalogGroup[] = [
         nameKey: 'appRepair.targets.onedrive',
         descriptionKey: 'appRepair.catalog.onedriveDescription',
       },
+      {
+        target: 'edge',
+        icon: 'mdi-microsoft-edge',
+        nameKey: 'appRepair.targets.edge',
+        descriptionKey: 'appRepair.catalog.edgeDescription',
+      },
     ],
   },
   {
@@ -131,6 +137,7 @@ const targets: Record<AppRepairTarget, TargetDefinition> = {
       'store_registration',
       'store_appx_services',
       'store_update_services',
+      'store_loopback_proxy',
       'store_cache_tool',
     ],
   },
@@ -144,11 +151,22 @@ const targets: Record<AppRepairTarget, TargetDefinition> = {
       'onedrive_accounts',
     ],
   },
+  edge: {
+    icon: 'mdi-microsoft-edge',
+    checks: [
+      'edge_installation',
+      'edge_login_services',
+      'edge_broker_packages',
+      'edge_broker_loopback',
+      'edge_tls',
+    ],
+  },
 };
 
 function isRepairToolTarget(value: unknown): value is RepairToolTarget {
   return value === 'store'
     || value === 'onedrive'
+    || value === 'edge'
     || value === 'icon-cache'
     || value === 'network'
     || value === 'apex-launch';
@@ -160,9 +178,10 @@ const repairToolTarget = computed<RepairToolTarget | null>(() => {
 });
 const isCatalog = computed(() => repairToolTarget.value === null);
 const isIconCache = computed(() => repairToolTarget.value === 'icon-cache');
-const activeTarget = computed<AppRepairTarget>(() => (
-  repairToolTarget.value === 'onedrive' ? 'onedrive' : 'store'
-));
+const activeTarget = computed<AppRepairTarget>(() => {
+  const value = repairToolTarget.value;
+  return value === 'onedrive' || value === 'edge' ? value : 'store';
+});
 
 function newState(): RepairFlowState {
   return {
@@ -176,6 +195,7 @@ function newState(): RepairFlowState {
 const states = reactive<Record<AppRepairTarget, RepairFlowState>>({
   store: newState(),
   onedrive: newState(),
+  edge: newState(),
 });
 
 const state = computed(() => states[activeTarget.value]);
@@ -213,6 +233,9 @@ const issueActions = computed(() => {
   if (activeTarget.value === 'store' && actions.size > 0) {
     actions.add('reset_store');
   }
+  if (activeTarget.value === 'edge' && actions.size > 0) {
+    actions.add('reset_token_cache');
+  }
   if (activeTarget.value === 'onedrive' && actions.has('enable_cldflt')) {
     actions.add('reset_onedrive');
     actions.delete('start_onedrive');
@@ -220,9 +243,12 @@ const issueActions = computed(() => {
   return [...actions];
 });
 
-const forceActions = computed(() => (
-  activeTarget.value === 'store' ? ['reset_store'] : ['reset_onedrive']
-));
+const forceActionsByTarget: Record<AppRepairTarget, string[]> = {
+  store: ['reset_store'],
+  onedrive: ['reset_onedrive'],
+  edge: ['reset_token_cache'],
+};
+const forceActions = computed(() => forceActionsByTarget[activeTarget.value]);
 
 const stageTitle = computed(() => {
   switch (state.value.phase) {

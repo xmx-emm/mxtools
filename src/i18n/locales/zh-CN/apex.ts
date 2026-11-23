@@ -115,6 +115,8 @@ export const apexMessages = {
       commentPlaceholder: '写下你的评论…',
       commentSubmit: '发表',
       replyAction: '回复',
+      remainingRepliesOnWebsite: '其余回复到网站查看',
+      invalidPresetLink: '预设链接无效，请刷新列表后重试',
       replying: '正在回复评论',
       commentNeedLogin: '登录后可评论和举报',
       commentSuccess: '评论已发表',

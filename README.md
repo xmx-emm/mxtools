@@ -5,22 +5,31 @@
 - 项目结构说明：[docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md)
 - 更新日志：[CHANGELOG.md](docs/CHANGELOG.md)
 - 在线账号客户端数据处理说明：[docs/ONLINE_ACCOUNT_DATA_HANDLING.md](docs/ONLINE_ACCOUNT_DATA_HANDLING.md)
+- 代码签名申请准备：[docs/SIGNPATH_APPLICATION.md](docs/SIGNPATH_APPLICATION.md)
 
 ## 使用许可
 
-本仓库中由作者享有相应权利的原创内容采用项目自有的
-[MxTools 非商业许可证 1.0](LICENSE) 许可：
+本仓库中由作者享有相应权利的原创内容采用 [MIT 许可证](LICENSE)。
+你可以自由使用、复制、修改、合并、发布、分发、再许可或出售本软件，
+只需在副本中保留版权声明和许可证全文。
 
-- 允许非商业使用、复制、镜像分发、修改，以及公开发布非商业修改版。
-- 分发时必须同时提供许可证全文，并保留 [NOTICE](NOTICE) 中所有以 `Required Notice:` 开头的声明；修改版还需清楚标注修改和“非官方修改版”。
-- 出售软件、收费分发、纳入付费产品或服务，以及其他预期商业用途，需要事先取得作者的书面许可。可通过 [GitHub](https://github.com/xmx-emm)、[Bilibili](https://space.bilibili.com/231639322) 或 [QQ 频道](https://pd.qq.com/s/9cqf5hfm) 联系。
-- 赞助是自愿支持，不会自动购买功能、技术支持或商业授权。
+第三方代码、图片、文档及商标不由本许可证重新授权，具体范围见
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-这是项目自定义的“源码可用”非商业许可证，不是 OSI 认可的开源许可证。第三方代码、模型、图片、文档及商标不由本许可证重新授权，具体范围和当前已知风险见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+## 隐私说明
+
+MxTools 不包含遥测或使用统计。除用户主动使用的功能外，程序不会向其他网络系统
+传输任何信息：
+
+- 检查更新：默认每天最多一次访问 GitHub / Gitee 的发布页面，可在设置中关闭。
+- 在线账号与在线预设：仅在用户主动登录、浏览、使用、发布、评论或举报预设时访问
+  `apex.0w0.online` / `mxtools.0w0.online`，详见
+  [在线账号客户端数据处理说明](docs/ONLINE_ACCOUNT_DATA_HANDLING.md)。
+- 页面内的教程视频、游戏账号头像等内容在显示时从对应平台（Bilibili、Steam、EA）加载。
 
 ## 赞助
 
-如果 MxTools 对你有帮助，可以自愿赞助开发和维护。请按需要选择支付宝或微信；赞助不影响软件的免费非商业使用，也不代表取得商业授权。
+如果 MxTools 对你有帮助，可以自愿赞助开发和维护。请按需要选择支付宝或微信；赞助是自愿支持，不会购买功能或技术支持。
 
 <table>
   <tr>

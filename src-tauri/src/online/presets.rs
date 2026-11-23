@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::auth::current_access_token;
-use super::{api_base, http_client};
+use super::{http_client, preset_api_base as api_base};
 use crate::ipc_error::{IpcError, IpcResult};
 
 fn not_logged_in() -> IpcError {

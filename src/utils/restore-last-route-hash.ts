@@ -9,6 +9,7 @@ const RESTORE_EXCLUDED_PATH_PREFIXES = [
   '/about',
   '/repair-store',
   '/repair-onedrive',
+  '/repair-edge',
   '/repair-icon-cache',
   '/repair-network',
   '/repair-apex-launch',

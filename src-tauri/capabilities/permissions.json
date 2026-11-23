@@ -10,6 +10,7 @@
     "apex-config-import-window",
     "repair-store-window",
     "repair-onedrive-window",
+    "repair-edge-window",
     "repair-icon-cache-window",
     "repair-network-window",
     "repair-apex-launch-window"
@@ -44,6 +45,7 @@
         { "url": "https://steamdb.info/*" },
         { "url": "https://account.live.com/*" },
         { "url": "https://apex.0w0.online/*" },
+        { "url": "https://mxtools.0w0.online/presets/*" },
         { "url": "steam://rungameid/*" },
         { "url": "steam://validate/*" },
         { "url": "steam://open/settings/downloads" },

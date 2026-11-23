@@ -1,4 +1,4 @@
-export type AppRepairTarget = 'store' | 'onedrive';
+export type AppRepairTarget = 'store' | 'onedrive' | 'edge';
 
 export type AppRepairCheckStatus = 'pass' | 'warning' | 'error' | 'blocked';
 

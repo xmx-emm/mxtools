@@ -1,12 +1,41 @@
 # MxTools Project Context
 
+## Preset service migration (2026-11-16)
+
+- Online preset HTTP calls now use https://mxtools.0w0.online/api/v1 through
+  online::preset_api_base. A separate debug-only MXTOOLS_PRESET_API_BASE permits
+  loopback targets. Account/device/refresh/logout HTTP calls continue to use
+  https://apex.0w0.online/api/v1 (MXTOOLS_ONLINE_API_BASE in debug builds).
+- Existing Windows credentials and snapshot v1/v2, list, use, publication,
+  comment/reply and report response contracts are retained. mxtools-web checks
+  these access tokens against the existing account /me endpoint for ownership;
+  there is no second desktop login or API-key trust. Account settings copy and
+  ONLINE_ACCOUNT_DATA_HANDLING.md describe both service destinations.
+- Reply previews retain the children array and optional childrenHasMore /
+  childrenNextCursor fields. When truncated, the desktop dialog displays
+  “其余回复到网站查看” even for anonymous users. The existing opener IPC receives
+  only a CUID-validated, encoded public preset ID on the fixed
+  https://mxtools.0w0.online/presets/:id#comments URL, with no credentials. Its
+  capability grants only that website preset path. The website resolves the
+  comments anchor after asynchronous detail rendering.
+- Deploy and validate mxtools-web (persistent state volume, account reachability,
+  ENABLE_PUBLIC_WRITES=true) before releasing this client. Older clients still
+  request preset endpoints on Apex and need a coordinated transition. Retain
+  Apex auth endpoints and the device authorization page. No deployment, release,
+  credential changes or production data migration were performed by this task.
+- Verification: cargo test online::tests --lib passed 5 tests and compiled the
+  updated native client. Destination tests verify the compatible JSON contract.
+  npm run tauri -- build --no-bundle also passed the frontend typecheck, bundle
+  budget and optimized native build, producing target/release/mxtools.exe. This
+  local 0.1.4 binary reflects the pre-existing version edits; no version bump,
+  installer packaging, external publication or repository push was performed.
+
 ## Purpose
 
 MxTools is a Windows-focused Tauri + Vue desktop toolbox for local Apex and
 PUBG configuration plus Windows maintenance tools. The former APEX Q
 OCR/angle workflow and its OCR runtime download were removed. Original project material is
-source-available under the custom MxTools Noncommercial License 1.0;
-noncommercial mirrors and public modified versions are allowed.
+licensed under the MIT License.
 
 ## Architecture
 
@@ -389,7 +418,15 @@ noncommercial mirrors and public modified versions are allowed.
 - Remote Desktop coordination lives in `src/pages/windows/RemoteDesktopPage.vue`
   and `src/stores/rdp.ts` / `src/stores/windows_user.ts`. Windows repair tools
   live in `src/pages/windows/AppRepairPage.vue` and
-  `src-tauri/src/app_repair.rs`. Network repair lives in
+  `src-tauri/src/app_repair.rs`; the Store target also detects a loopback
+  user proxy (for example a local Clash port) without AppContainer loopback
+  exemptions and repairs it with elevated `CheckNetIsolation` commands.
+  The Edge sign-in target (`/repair-edge`, fixes WAM errors such as
+  0x80190001) checks TokenBroker/wlidsvc, AAD broker and AccountsControl
+  registration, loopback exemptions for those two plus
+  CloudExperienceHost (hosts the MSA sign-in page), and user TLS 1.2; its deep repair
+  clears `%LOCALAPPDATA%\Microsoft\TokenBroker\Cache`.
+  Network repair lives in
   `src/pages/windows/NetworkRepairPage.vue` and
   `src-tauri/src/network_repair.rs`.
   App and Apex launch repairs run elevated actions through one UAC prompt in
@@ -520,7 +557,8 @@ noncommercial mirrors and public modified versions are allowed.
   Release builds retain Tauri's default manifest. CI and the signed release gate
   run full `cargo test`, including the binary test harness, not only library tests.
 - Licensing scope is defined by root `LICENSE`, `NOTICE`, and
-  `THIRD_PARTY_NOTICES.md`.
+  `THIRD_PARTY_NOTICES.md`. The SignPath Foundation code-signing application
+  checklist and post-approval CI plan live in `docs/SIGNPATH_APPLICATION.md`.
 
 ## Important Workflows
 
@@ -796,8 +834,7 @@ noncommercial mirrors and public modified versions are allowed.
 - Bundle size budgets remain visible in `dist/bundle-report.json`. The default
   browser-only build reports them, while CI and all Tauri builds enforce the
   strict `npm run bundle:check` gate.
-- Mirrors and modified releases are allowed only for noncommercial purposes and
-  must preserve the complete MxTools license plus all `Required Notice:` lines.
+- Redistributions must keep the MIT copyright and permission notice.
   Third-party software, game, platform, and brand icons remain under their
   respective owners' copyright, trademark, and other intellectual-property
   rights; their display identifies the corresponding product or service and
@@ -905,7 +942,7 @@ graph TD
   RDPAccounts --> UserStore["Windows User Store / Latest Request Wins"]
   RDPStore --> IPC
   UserStore --> IPC
-  RepairCatalog["Repair Tools Catalog"] --> AppRepairPage["Store / OneDrive Independent Windows"]
+  RepairCatalog["Repair Tools Catalog"] --> AppRepairPage["Store / OneDrive / Edge Independent Windows"]
   RepairCatalog --> IconRepairWindow["Blank Icon Independent Window"]
   RepairCatalog --> ApexLaunchRepairPage["Apex Launch Repair Window"]
   ApexPage --> ApexLaunchRepairPage

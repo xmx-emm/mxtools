@@ -10,7 +10,7 @@ import {
 } from '@/utils/game/apex_config_events.ts';
 
 type OpenWebWindowOptions = Omit<WebviewOptions, 'x' | 'y' | 'width' | 'height'> & WindowOptions;
-export type RepairToolTarget = 'store' | 'onedrive' | 'icon-cache' | 'network' | 'apex-launch';
+export type RepairToolTarget = 'store' | 'onedrive' | 'edge' | 'icon-cache' | 'network' | 'apex-launch';
 const pendingWindowCreates = new Map<string, Promise<void>>();
 
 function waitForWindowCreated(webview: WebviewWindow, route: string): Promise<void> {
@@ -169,6 +169,14 @@ async function openRepairToolWindow(
       minWidth: 680,
       minHeight: 540,
       titleKey: 'appRepair.targets.onedrive',
+    },
+    edge: {
+      route: 'repair-edge',
+      width: 780,
+      height: 680,
+      minWidth: 680,
+      minHeight: 540,
+      titleKey: 'appRepair.targets.edge',
     },
     'icon-cache': {
       route: 'repair-icon-cache',

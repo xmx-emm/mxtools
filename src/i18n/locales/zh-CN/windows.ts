@@ -7,6 +7,7 @@ export const windowsMessages = {
     targets: {
       store: 'Microsoft Store',
       onedrive: 'OneDrive',
+      edge: 'Edge 登录',
       iconCache: '空白图标',
       network: '网络修复',
       apexLaunch: 'Apex 启动修复',
@@ -18,6 +19,7 @@ export const windowsMessages = {
       systemSubtitle: '处理网络、Windows 桌面与资源管理器相关异常。',
       storeDescription: '修复无法打开、下载失败、安装或更新异常。',
       onedriveDescription: '修复无法启动、同步异常和客户端组件问题。',
+      edgeDescription: '修复 Edge 登录微软账户时报错 0x80190001、登录窗口空白或一直转圈。',
       iconCacheDescription: '重建缓存，修复桌面与资源管理器中的空白图标。',
       networkDescription: '检查代理变量、系统代理、DNS 和基础网络连通性。',
       gameTitle: '游戏修复',
@@ -64,6 +66,7 @@ export const windowsMessages = {
     safety: {
       store: '深度修复会重置 Microsoft Store 的本地应用数据和缓存，可能需要重新登录。不会卸载 Microsoft Store。',
       onedrive: 'OneDrive 重置不会删除云端或本地文件，但会重建同步配置并可能触发一次完整同步。',
+      edge: '修复会恢复登录服务与登录组件，并清空 Windows 令牌缓存，之后需要在 Edge 中重新登录；不会删除浏览数据或已添加的账户。',
     },
     adminHint: '修复系统服务或应用注册时会合并弹出一次 Windows 管理员授权。',
     forceHint: '深度修复适合处理检查无法识别的缓存或同步引擎异常。',
@@ -108,6 +111,16 @@ export const windowsMessages = {
           healthy: '下载与 Windows Update 服务未被禁用。',
           disabled: '以下更新服务已被禁用：{services}',
           unavailable: '无法读取以下更新服务：{services}',
+        },
+      },
+      store_loopback_proxy: {
+        title: '本机代理回环访问',
+        description: '检查系统代理指向本机（如 127.0.0.1）时，Store 是否被允许访问回环地址。',
+        details: {
+          noLoopbackProxy: '系统代理未指向本机地址，无需回环豁免。',
+          exempted: 'Store 已允许访问本机代理 {proxy}。',
+          notExempted: '系统代理指向 {proxy}，但以下组件不能访问本机回环地址，Store 会初始化失败：{apps}',
+          unavailable: '系统代理指向 {proxy}，但无法读取回环豁免列表。',
         },
       },
       store_cache_tool: {
@@ -161,6 +174,50 @@ export const windowsMessages = {
         details: {
           configured: '检测到 {count} 个 OneDrive 账户配置。',
           notConfigured: '尚未配置 OneDrive 账户；首次启动后可登录。',
+        },
+      },
+      edge_installation: {
+        title: 'Microsoft Edge 安装',
+        description: '检查系统中是否安装了 Microsoft Edge。',
+        details: {
+          installed: '已找到 Microsoft Edge：{path}',
+          missing: '未找到 Microsoft Edge，可从官网重新安装。',
+        },
+      },
+      edge_login_services: {
+        title: '账户登录服务',
+        description: '检查 Web 帐户管理器（TokenBroker）和 Microsoft 帐户登录助手（wlidsvc）。',
+        details: {
+          healthy: '账户登录服务未被禁用。',
+          disabled: '以下登录服务已被禁用，Edge 无法登录：{services}',
+          unavailable: '无法读取以下登录服务：{services}',
+        },
+      },
+      edge_broker_packages: {
+        title: '登录组件注册',
+        description: '检查 AAD 登录代理与账户控件两个系统组件是否完整注册。',
+        details: {
+          healthy: '登录组件注册正常。',
+          unhealthy: '以下登录组件异常：{apps}',
+          unavailable: '无法确认登录组件状态，可尝试重新注册。',
+        },
+      },
+      edge_broker_loopback: {
+        title: '本机代理回环访问',
+        description: '系统代理指向本机（如 127.0.0.1）时，登录组件默认无法联网，会报 0x80190001。',
+        details: {
+          noLoopbackProxy: '系统代理未指向本机地址，无需回环豁免。',
+          exempted: '登录组件已允许访问本机代理 {proxy}。',
+          notExempted: '系统代理指向 {proxy}，但以下登录组件不能访问本机回环地址：{apps}',
+          unavailable: '系统代理指向 {proxy}，但无法读取回环豁免列表。',
+        },
+      },
+      edge_tls: {
+        title: 'TLS 1.2 安全协议',
+        description: '检查 Internet 选项中是否启用了微软登录所需的 TLS 1.2。',
+        details: {
+          enabled: 'TLS 1.2 已启用（或使用系统默认值）。',
+          tls12Disabled: 'Internet 选项未启用 TLS 1.2（当前值 {value}），无法连接微软登录服务器。',
         },
       },
     },
