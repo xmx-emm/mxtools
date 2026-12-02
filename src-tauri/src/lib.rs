@@ -107,16 +107,17 @@ use crate::online::auth::{
 };
 use crate::online::avatar::online_auth_get_avatar;
 use crate::online::presets::{
-    online_preset_comment_create, online_preset_comments, online_preset_publish,
-    online_preset_detail, online_preset_report, online_preset_use, online_presets_list,
-    online_my_presets, online_preset_comment_replies, online_preset_like, online_preset_profile,
-    online_preset_remove, online_preset_restore, online_preset_revise,
-    online_preset_set_reply_mail, online_preset_update_info, online_preset_versions,
+    online_my_presets, online_preset_comment_create, online_preset_comment_replies,
+    online_preset_comments, online_preset_detail, online_preset_like, online_preset_profile,
+    online_preset_publish, online_preset_remove, online_preset_report, online_preset_restore,
+    online_preset_revise, online_preset_set_reply_mail, online_preset_update_info,
+    online_preset_use, online_preset_versions, online_presets_list,
 };
 use crate::port_forwarding::{
     create_multiple_port_forwarding, del_port_forwarding, get_port_forwarding,
     reset_port_forwarding, set_port_forwarding,
 };
+use crate::preset_link::{online_preset_take_pending_link, PendingPresetLink};
 use crate::razer_polling::{
     razer_polling_configure, razer_polling_probe, razer_polling_restore, razer_polling_set_rate,
     razer_polling_status, razer_polling_verify_capabilities,
@@ -144,9 +145,8 @@ use crate::user::{
     rename_windows_user,
 };
 use crate::window_corners::window_apply_rounded_corners;
-use crate::preset_link::{online_preset_take_pending_link, PendingPresetLink};
-use tauri_plugin_deep_link::DeepLinkExt;
 use crate::windows_shell::repair_windows_icon_cache;
+use tauri_plugin_deep_link::DeepLinkExt;
 
 #[cfg(feature = "devtools")]
 #[tauri::command]

@@ -895,14 +895,14 @@ mod windows_impl {
         }
         let (status, detail) = crash_log_outcome(!crash_text.is_empty(), dump_count, signature);
         ApexLaunchRepairCheckResult::new("crash_logs", status, detail)
-        .with_param("dumpCount", dump_count as u64)
-        .with_param(
-            "logPath",
-            document_log
-                .map(|path| path.to_string_lossy().to_string())
-                .unwrap_or_default(),
-        )
-        .with_actions(actions)
+            .with_param("dumpCount", dump_count as u64)
+            .with_param(
+                "logPath",
+                document_log
+                    .map(|path| path.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+            )
+            .with_actions(actions)
     }
 
     fn check_configuration(target: &ApexLaunchRepairTarget) -> ApexLaunchRepairCheckResult {

@@ -50,7 +50,9 @@ pub fn handle_urls<R: Runtime, S: AsRef<str>>(app: &AppHandle<R>, urls: &[S]) {
 }
 
 #[tauri::command]
-pub fn online_preset_take_pending_link(state: tauri::State<'_, PendingPresetLink>) -> Option<String> {
+pub fn online_preset_take_pending_link(
+    state: tauri::State<'_, PendingPresetLink>,
+) -> Option<String> {
     state.0.lock().ok().and_then(|mut slot| slot.take())
 }
 

@@ -192,7 +192,10 @@ where
     let renewed = renew_rejected_access_token(&token)
         .await?
         .ok_or_else(session_expired)?;
-    let response = build(&client, &renewed).send().await.map_err(network_error)?;
+    let response = build(&client, &renewed)
+        .send()
+        .await
+        .map_err(network_error)?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         let body = response.json::<Value>().await.unwrap_or(Value::Null);
         return Err(rejected_after_refresh(&body));
@@ -316,7 +319,12 @@ pub async fn online_preset_comments(id: String, cursor: Option<String>) -> IpcRe
     if let Some(cursor) = cursor {
         params.push(("cursor", preset_id(cursor)?));
     }
-    send_public(client.get(format!("{}/presets/{id}/comments", api_base())).query(&params)).await
+    send_public(
+        client
+            .get(format!("{}/presets/{id}/comments", api_base()))
+            .query(&params),
+    )
+    .await
 }
 
 /// 继续加载某条根评论下的回复（每页 20 条，返回 items/hasMore/nextCursor）。
@@ -335,7 +343,10 @@ pub async fn online_preset_comment_replies(
     }
     send_public(
         client
-            .get(format!("{}/presets/{id}/comments/{parent_id}/replies", api_base()))
+            .get(format!(
+                "{}/presets/{id}/comments/{parent_id}/replies",
+                api_base()
+            ))
             .query(&params),
     )
     .await
@@ -347,7 +358,10 @@ pub(super) fn like_path(target: &str, id: String) -> IpcResult<String> {
     match target {
         "preset" => Ok(format!("presets/{id}/like")),
         "comment" => Ok(format!("comments/{id}/like")),
-        _ => Err(IpcError::new("online_presets.invalid_target", "点赞对象无效")),
+        _ => Err(IpcError::new(
+            "online_presets.invalid_target",
+            "点赞对象无效",
+        )),
     }
 }
 
@@ -356,7 +370,11 @@ pub async fn online_preset_like(target: String, id: String, liked: bool) -> IpcR
     let path = like_path(&target, id)?;
     send_authorized(|client, token| {
         let url = format!("{}/{path}", api_base());
-        let request = if liked { client.put(url) } else { client.delete(url) };
+        let request = if liked {
+            client.put(url)
+        } else {
+            client.delete(url)
+        };
         request.bearer_auth(token)
     })
     .await
@@ -438,7 +456,8 @@ pub async fn online_preset_versions(id: String) -> IpcResult<Value> {
 /// 读取当前账号在预设服务中的资料（显示名、是否有邮箱、回复邮件开关）。
 #[tauri::command]
 pub async fn online_preset_profile() -> IpcResult<Value> {
-    send_authorized(|client, token| client.get(format!("{}/me", api_base())).bearer_auth(token)).await
+    send_authorized(|client, token| client.get(format!("{}/me", api_base())).bearer_auth(token))
+        .await
 }
 
 #[tauri::command]

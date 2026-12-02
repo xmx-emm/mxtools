@@ -122,7 +122,10 @@ pub(super) fn server_message(body: &Value) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join("; "),
         ),
-        _ => body.get("error").and_then(Value::as_str).map(str::to_string),
+        _ => body
+            .get("error")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     }
 }
 
@@ -191,7 +194,8 @@ fn client_id() -> IpcResult<&'static str> {
 /// 给外部页面开放任何 IPC。同时隐藏页面滚动条（仍可滚轮滚动）。
 fn login_frame_script(title: &str) -> IpcResult<String> {
     let title = serde_json::to_string(title).map_err(|error| protocol_error(error.to_string()))?;
-    let cancel = serde_json::to_string(CANCEL_URI).map_err(|error| protocol_error(error.to_string()))?;
+    let cancel =
+        serde_json::to_string(CANCEL_URI).map_err(|error| protocol_error(error.to_string()))?;
     Ok(format!(
         r#"(() => {{
   if (window.top !== window || !/^https?:$/.test(location.protocol)) return;
@@ -415,7 +419,13 @@ pub async fn online_auth_login(app: tauri::AppHandle) -> IpcResult<OnlineAccount
     let mut verifier = random_url_token()?;
     let state = random_url_token()?;
     let nonce = random_url_token()?;
-    let auth_url = authorization_url(&issuer, client_id, &state, &nonce, &pkce_challenge(&verifier))?;
+    let auth_url = authorization_url(
+        &issuer,
+        client_id,
+        &state,
+        &nonce,
+        &pkce_challenge(&verifier),
+    )?;
 
     let login_frame = login_frame_script(LOGIN_WINDOW_TITLE)?;
 
@@ -423,38 +433,39 @@ pub async fn online_auth_login(app: tauri::AppHandle) -> IpcResult<OnlineAccount
     let sender: CallbackSender = Arc::new(Mutex::new(Some(sender)));
     let navigation_sender = sender.clone();
 
-    let mut builder = WebviewWindowBuilder::new(&app, LOGIN_WINDOW_LABEL, WebviewUrl::External(auth_url))
-        .title(LOGIN_WINDOW_TITLE)
-        .inner_size(540.0, 720.0)
-        // 无系统标题栏：Windows 11 用系统圆角与阴影，Windows 10 由 window_corners 裁圆角；关闭按钮由 login_frame 自绘。
-        .decorations(false)
-        .shadow(true)
-        .resizable(false)
-        .minimizable(false)
-        .maximizable(false)
-        .center()
-        .incognito(true)
-        .initialization_script(&login_frame)
-        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-        .on_navigation(move |url| {
-            if is_redirect_target(url) {
-                send_callback(&navigation_sender, Some(url.clone()));
-                return false;
-            }
-            if is_same_target(url, CANCEL_URI) {
-                send_callback(&navigation_sender, None);
-                return false;
-            }
-            matches!(url.scheme(), "https" | "http") || url.as_str() == "about:blank"
-        });
+    let mut builder =
+        WebviewWindowBuilder::new(&app, LOGIN_WINDOW_LABEL, WebviewUrl::External(auth_url))
+            .title(LOGIN_WINDOW_TITLE)
+            .inner_size(540.0, 720.0)
+            // 无系统标题栏：Windows 11 用系统圆角与阴影，Windows 10 由 window_corners 裁圆角；关闭按钮由 login_frame 自绘。
+            .decorations(false)
+            .shadow(true)
+            .resizable(false)
+            .minimizable(false)
+            .maximizable(false)
+            .center()
+            .incognito(true)
+            .initialization_script(&login_frame)
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .on_navigation(move |url| {
+                if is_redirect_target(url) {
+                    send_callback(&navigation_sender, Some(url.clone()));
+                    return false;
+                }
+                if is_same_target(url, CANCEL_URI) {
+                    send_callback(&navigation_sender, None);
+                    return false;
+                }
+                matches!(url.scheme(), "https" | "http") || url.as_str() == "about:blank"
+            });
     if let Some(main) = app.get_webview_window("main") {
         // 标题栏与页面配色跟随主窗口的明暗主题。
         if let Ok(theme) = main.theme() {
             builder = builder.theme(Some(theme));
         }
-        builder = builder.parent(&main).map_err(|error| {
-            IpcError::new("online_auth.window", error.to_string())
-        })?;
+        builder = builder
+            .parent(&main)
+            .map_err(|error| IpcError::new("online_auth.window", error.to_string()))?;
     }
     let window = builder
         .build()
@@ -462,7 +473,10 @@ pub async fn online_auth_login(app: tauri::AppHandle) -> IpcResult<OnlineAccount
     crate::window_corners::apply_clipped_rounded_corners(&window);
     let close_sender = sender.clone();
     window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+        if matches!(
+            event,
+            WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+        ) {
             send_callback(&close_sender, None);
         }
     });
@@ -559,7 +573,9 @@ async fn refresh_tokens(
     .await?
     {
         Ok(response) => response,
-        Err(error) if error.code == "online_auth.rejected" || error.code == "online_auth.unauthorized" => {
+        Err(error)
+            if error.code == "online_auth.rejected" || error.code == "online_auth.unauthorized" =>
+        {
             return Ok(None)
         }
         Err(error) => return Err(error),

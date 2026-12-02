@@ -849,6 +849,11 @@ noncommercial mirrors and public modified versions are allowed.
   per-asset, and aggregate raw/gzip sizes without failing on budget overruns;
   `npm run bundle:check` is mandatory in CI and Tauri builds. Deferred startup
   services and the confirmation dialog remain outside the initial static graph.
+  `vite.config.ts` pins the startup vendors into `vue` (Vue, Pinia,
+  tauri-store), `vue-i18n` (vue-i18n, Intlify) and `tauri-api` (Tauri API,
+  toastification) chunks via `output.codeSplitting.groups`, because Vite 8.4 /
+  rolldown 1.3 otherwise folds them into the entry and breaks the 185 KiB
+  per-chunk budget. Only add packages the entry already loads to these groups.
 - `npm.cmd run "build window release"` is the single Windows release entry
   point. It verifies package/Cargo/Tauri version parity plus the pinned, clean
   `windows_tool` path dependency before building. The default release path

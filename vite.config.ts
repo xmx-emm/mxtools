@@ -82,6 +82,20 @@ export default defineConfig(async () => ({
                 }
                 warn(warning);
             },
+            output: {
+                // Vite 8.4 / rolldown 1.3 no longer splits the shared framework
+                // runtime out of the entry on its own, which pushes index.js past
+                // the per-chunk budget. Pin the startup vendors into stable chunks
+                // (only packages the entry already loads, so nothing lazy moves
+                // into startup).
+                codeSplitting: {
+                    groups: [
+                        {name: 'vue', test: /[\\/]node_modules[\\/](?:@vue|vue|pinia|@tauri-store)[\\/]/},
+                        {name: 'vue-i18n', test: /[\\/]node_modules[\\/](?:vue-i18n|@intlify)[\\/]/},
+                        {name: 'tauri-api', test: /[\\/]node_modules[\\/](?:@tauri-apps[\\/]api|vue-toastification)[\\/]/},
+                    ],
+                },
+            },
         },
         chunkSizeWarningLimit: 1000, // 调整警告限制为 1000 kB
     },

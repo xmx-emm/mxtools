@@ -86,8 +86,8 @@ fn apply_region<R: Runtime>(window: &WebviewWindow<R>) {
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
-    let maximized = window.is_maximized().unwrap_or(false)
-        || window.is_fullscreen().unwrap_or(false);
+    let maximized =
+        window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false);
     let size = window.outer_size().ok();
     // SAFETY: hwnd is live. On success SetWindowRgn takes ownership of the
     // region, so it is not deleted here.
