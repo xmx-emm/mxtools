@@ -240,9 +240,9 @@ export const appMessages = {
     wechat: '微信赞赏码',
     alipayQrAlt: '支付宝赞助二维码',
     wechatQrAlt: '微信赞赏二维码',
-    sponsorDisclaimer: '赞助完全自愿，不购买功能或技术支持。',
+    sponsorDisclaimer: '赞助完全自愿，不购买功能、技术支持或商业授权；商业使用仍需另行取得书面许可。',
     license: '许可条款',
-    copyright: '© 2025-2026 小萌新 · 原创内容采用 MIT 许可证。',
+    copyright: '© 2025-2026 小萌新 · 原创内容采用 MxTools 非商业许可证 1.0。',
   },
   elevation: {
     title: '需要管理员权限',

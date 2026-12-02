@@ -240,9 +240,9 @@ export const appMessages = {
     wechat: 'WeChat Reward',
     alipayQrAlt: 'Alipay sponsorship QR code',
     wechatQrAlt: 'WeChat sponsorship QR code',
-    sponsorDisclaimer: 'Sponsorship is voluntary and does not purchase features or support.',
+    sponsorDisclaimer: 'Sponsorship is voluntary and does not purchase features, support, or commercial rights. Commercial use still requires separate written permission.',
     license: 'License',
-    copyright: '© 2025-2026 小萌新 · Original material is licensed under the MIT License.',
+    copyright: '© 2025-2026 小萌新 · Original material uses the MxTools Noncommercial License 1.0.',
   },
   elevation: {
     title: 'Administrator privileges are required',

@@ -3,7 +3,6 @@ name = "mxtools"
 version = "0.1.4"
 description = "Windows-focused Tauri desktop toolbox"
 authors = ["xmx-emm"]
-license = "MIT"
 edition = "2021"
 
 [lib]

@@ -35,7 +35,8 @@
 MxTools is a Windows-focused Tauri + Vue desktop toolbox for local Apex and
 PUBG configuration plus Windows maintenance tools. The former APEX Q
 OCR/angle workflow and its OCR runtime download were removed. Original project material is
-licensed under the MIT License.
+source-available under the custom MxTools Noncommercial License 1.0;
+noncommercial mirrors and public modified versions are allowed.
 
 ## Architecture
 
@@ -557,8 +558,7 @@ licensed under the MIT License.
   Release builds retain Tauri's default manifest. CI and the signed release gate
   run full `cargo test`, including the binary test harness, not only library tests.
 - Licensing scope is defined by root `LICENSE`, `NOTICE`, and
-  `THIRD_PARTY_NOTICES.md`. The SignPath Foundation code-signing application
-  checklist and post-approval CI plan live in `docs/SIGNPATH_APPLICATION.md`.
+  `THIRD_PARTY_NOTICES.md`.
 
 ## Important Workflows
 
@@ -834,7 +834,8 @@ licensed under the MIT License.
 - Bundle size budgets remain visible in `dist/bundle-report.json`. The default
   browser-only build reports them, while CI and all Tauri builds enforce the
   strict `npm run bundle:check` gate.
-- Redistributions must keep the MIT copyright and permission notice.
+- Mirrors and modified releases are allowed only for noncommercial purposes and
+  must preserve the complete MxTools license plus all `Required Notice:` lines.
   Third-party software, game, platform, and brand icons remain under their
   respective owners' copyright, trademark, and other intellectual-property
   rights; their display identifies the corresponding product or service and
