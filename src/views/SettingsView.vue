@@ -7,7 +7,6 @@ import {useSettingsStore} from '@/stores/settings.ts';
 import {useDebugStore} from '@/stores/debug.ts';
 import {useUiStyleStore} from '@/stores/style.ts';
 import {getLogFolderPath} from '@/ipc/commands.ts';
-import {openAboutWindow} from '@/utils/windows.ts';
 import FeedbackErrorDialog from '@/components/settings/FeedbackErrorDialog.vue';
 import ClearPersistedDataDialog from '@/components/settings/ClearPersistedDataDialog.vue';
 import ThemeColorPicker from '@/components/settings/ThemeColorPicker.vue';
@@ -15,6 +14,7 @@ import ShortcutInput from '@/components/settings/ShortcutInput.vue';
 import BackgroundAutostartSwitch from '@/components/settings/BackgroundAutostartSwitch.vue';
 import OnlineAccountSection from '@/components/settings/OnlineAccountSection.vue';
 import AppUpdateSection from '@/components/settings/AppUpdateSection.vue';
+import AboutSection from '@/components/settings/AboutSection.vue';
 import type {LocaleCode} from '@/utils/locale.ts';
 import {applyLocaleToggleShortcut, DEFAULT_TOGGLE_LOCALE_SHORTCUT, setSynchronizedAppLocale} from '@/utils/global-shortcuts.ts';
 import {useBackgroundRuntimeStore} from '@/stores/background_runtime.ts';
@@ -175,13 +175,13 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
         <div
           v-show="activeTab === 'general'"
           id="settings-panel-general"
-          class="settings-panel settings-general-grid"
+          class="settings-panel settings-stack"
           role="tabpanel"
           aria-labelledby="settings-tab-general"
         >
+          <OnlineAccountSection/>
           <section class="app-section settings-section">
             <header class="settings-section-header">
-              <span class="settings-section-icon"><v-icon icon="mdi-rocket-launch-outline" size="18"/></span>
               <div>
                 <h2>{{ t('settings.windowBehavior') }}</h2>
                 <p>{{ t('settings.windowBehaviorHint') }}</p>
@@ -215,7 +215,6 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
 
           <section class="app-section settings-section">
             <header class="settings-section-header">
-              <span class="settings-section-icon"><v-icon icon="mdi-cog-outline" size="18"/></span>
               <div>
                 <h2>{{ t('settings.preferences') }}</h2>
                 <p>{{ t('settings.preferencesHint') }}</p>
@@ -261,7 +260,6 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
             </div>
           </section>
 
-          <OnlineAccountSection v-if="settingsStore.betaFeaturesEnabled"/>
           <AppUpdateSection v-if="isStoreBuild === false"/>
         </div>
 
@@ -274,7 +272,6 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
         >
           <section class="app-section settings-section">
             <header class="settings-section-header">
-              <span class="settings-section-icon"><v-icon icon="mdi-palette-outline" size="18"/></span>
               <div>
                 <h2>{{ t('settings.appearance') }}</h2>
                 <p>{{ t('settings.appearanceHint') }}</p>
@@ -313,7 +310,6 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
         >
           <section class="app-section settings-section">
             <header class="settings-section-header">
-              <span class="settings-section-icon"><v-icon icon="mdi-keyboard-outline" size="18"/></span>
               <div>
                 <h2>{{ t('settings.tabShortcuts') }}</h2>
                 <p>{{ t('settings.shortcutTableHint') }}</p>
@@ -358,23 +354,20 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
         <div
           v-show="activeTab === 'about'"
           id="settings-panel-about"
-          class="settings-panel"
+          class="settings-panel settings-stack"
           role="tabpanel"
           aria-labelledby="settings-tab-about"
         >
+          <AboutSection/>
           <section class="app-section settings-section about-section">
             <header class="settings-section-header">
-              <span class="settings-section-icon"><v-icon icon="mdi-lifebuoy" size="18"/></span>
               <div>
                 <h2>{{ t('settings.supportAndData') }}</h2>
                 <p>{{ t('settings.supportAndDataHint') }}</p>
               </div>
             </header>
             <div class="about-actions">
-              <v-btn prepend-icon="mdi-information-outline" variant="tonal" rounded="lg" @click="openAboutWindow">
-                {{ t('settings.about') }}
-              </v-btn>
-              <v-btn prepend-icon="mdi-text-box-search-outline" variant="tonal" rounded="lg" @click="openLogFolder">
+              <v-btn prepend-icon="mdi-text-box-search-outline" variant="tonal" @click="openLogFolder">
                 {{ t('settings.openLogFolder') }}
               </v-btn>
               <FeedbackErrorDialog/>
@@ -389,163 +382,72 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
 
 <style scoped>
 .settings-header { align-items: flex-end; }
-.settings-content { --app-page-max-width: 960px; }
+.settings-content { --app-page-max-width: 720px; }
 .settings-tabs {
   display: flex;
   flex: 0 0 auto;
-  gap: 3px;
-  padding: 3px;
+  height: var(--app-control-height-compact);
   border: 1px solid var(--app-border);
-  border-radius: 11px;
-  background: var(--app-layer-muted);
+  border-radius: var(--app-radius-sm);
+  overflow: hidden;
 }
 .settings-tab {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  min-height: var(--app-control-height-compact);
   gap: 6px;
-  padding: 0 11px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 8px;
-  color: rgba(var(--v-theme-on-surface), 0.54);
+  color: rgba(var(--v-theme-on-surface), 0.7);
   background: transparent;
   font: inherit;
-  font-size: 11px;
-  font-weight: 610;
+  font-size: 12px;
   cursor: pointer;
-  transition:
-    color var(--app-motion-fast) var(--app-ease-standard),
-    background-color var(--app-motion-base) var(--app-ease-standard),
-    box-shadow var(--app-motion-base) var(--app-ease-standard),
-    transform var(--app-motion-fast) var(--app-ease-emphasized);
+  transition: color var(--app-motion-fast) var(--app-ease-standard), background-color var(--app-motion-fast) var(--app-ease-standard);
 }
-.settings-tab:hover {
-  color: rgba(var(--v-theme-on-surface), 0.85);
-  background: rgba(var(--v-theme-on-surface), 0.045);
-}
-.settings-tab:active { transform: scale(0.96); }
-.settings-tab :deep(.v-icon) {
-  transition: transform var(--app-motion-base) var(--app-ease-emphasized);
-}
-.settings-tab--active {
-  color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.1);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-.settings-tab--active :deep(.v-icon) { transform: translateY(-1px) scale(1.08); }
-.settings-panel {
-  width: 100%;
-  animation: settings-panel-in 320ms var(--app-ease-emphasized) both;
-}
-.settings-general-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 14px;
-}
-.settings-general-grid .app-section + .app-section { margin-top: 0; }
-.settings-section { overflow: hidden; }
-.settings-section-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 17px 18px 14px;
-}
-.settings-section-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  border-radius: 10px;
-  color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.09);
-}
-.settings-section-header h2 { margin: 0; font-size: 13px; font-weight: 680; }
-.settings-section-header p {
-  margin: 3px 0 0;
-  color: rgba(var(--v-theme-on-surface), 0.5);
-  font-size: 10px;
-  line-height: 1.5;
-}
-.settings-rows { border-top: 1px solid var(--app-border); }
-.setting-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 60px;
-  gap: 20px;
-  padding: 10px 18px;
-}
-.setting-row + .setting-row { border-top: 1px solid rgba(var(--v-border-color), 0.07); }
-.setting-row > span { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
-.setting-row strong { font-size: 11px; font-weight: 620; }
-.setting-row small { color: rgba(var(--v-theme-on-surface), 0.46); font-size: 9px; line-height: 1.4; }
-.setting-row :deep(.v-switch) { flex: 0 0 auto; }
+.settings-tab + .settings-tab { border-left: 1px solid var(--app-border); }
+.settings-tab:hover { color: rgb(var(--v-theme-on-surface)); background: rgba(var(--v-theme-on-surface), 0.05); }
+.settings-tab:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -2px; }
+.settings-tab--active,
+.settings-tab--active:hover { color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1); }
+.settings-panel { width: 100%; }
+.settings-stack .app-section + .app-section { margin-top: 16px; }
 .appearance-selects {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  padding: 0 18px 16px;
+  padding: 0 16px 16px;
 }
-.appearance-picker { padding: 16px 18px 18px; border-top: 1px solid var(--app-border); }
+.appearance-picker { padding: 16px; border-top: 1px solid var(--app-border); }
 .shortcut-list { border-top: 1px solid var(--app-border); }
 .shortcut-row {
   display: grid;
-  grid-template-columns: 42px minmax(220px, 1fr) auto auto;
+  grid-template-columns: auto minmax(200px, 1fr) auto auto;
   align-items: center;
-  gap: 14px;
-  min-height: 78px;
-  padding: 12px 18px;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 16px;
 }
-.shortcut-row + .shortcut-row { border-top: 1px solid rgba(var(--v-border-color), 0.075); }
-.shortcut-copy { display: flex; flex-direction: column; min-width: 0; gap: 4px; }
-.shortcut-copy strong { font-size: 12px; font-weight: 640; }
-.shortcut-copy span { color: rgba(var(--v-theme-on-surface), 0.46); font-size: 9px; line-height: 1.45; }
-.shortcut-copy strong .mx-beta-badge { color: rgb(var(--v-theme-warning)); font-size: 8px; line-height: 1; }
+.shortcut-copy { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.shortcut-copy strong { font-size: 13px; font-weight: 500; }
+.shortcut-copy span { color: rgba(var(--v-theme-on-surface), 0.6); font-size: 12px; line-height: 1.45; }
 .scope-badge {
-  padding: 3px 7px;
-  border-radius: 999px;
-  color: rgba(var(--v-theme-on-surface), 0.58);
+  padding: 2px 6px;
+  border-radius: var(--app-radius-sm);
+  color: rgba(var(--v-theme-on-surface), 0.6);
   background: var(--app-layer-muted);
-  font-size: 8px;
-  font-weight: 680;
+  font-size: 11px;
 }
-.shortcut-editor-actions {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 6px;
-}
+.shortcut-editor-actions { display: flex; align-items: center; min-width: 0; gap: 4px; }
 .shortcut-reset-button { color: rgba(var(--v-theme-on-surface), 0.62); }
-.about-actions { display: flex; flex-wrap: wrap; gap: 9px; padding: 2px 18px 18px 63px; }
-@keyframes settings-panel-in {
-  from {
-    opacity: 0;
-    transform: translateY(7px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
+.about-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 16px; }
+.about-actions :deep(.v-btn) { height: var(--app-control-height-action); }
 @media (max-width: 820px) {
   .settings-header { align-items: flex-start; flex-direction: column; }
-  .settings-general-grid { grid-template-columns: 1fr; }
-  .shortcut-row { grid-template-columns: 42px minmax(0, 1fr) auto; }
+  .shortcut-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .shortcut-row > :last-child { grid-column: 2 / -1; justify-self: start; }
 }
 @media (max-width: 620px) {
   .settings-tab span { display: none; }
-  .settings-tab { padding-inline: 10px; }
   .appearance-selects { grid-template-columns: 1fr; }
-  .about-actions { padding-left: 18px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings-panel { animation: none; }
-  .settings-tab:active,
-  .settings-tab--active :deep(.v-icon) { transform: none; }
 }
 </style>

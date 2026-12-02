@@ -355,6 +355,8 @@ fn validate_value(file: ConfigFile, key: &str, value: &str) -> Result<(), String
             value.is_empty()
                 // The quick preset's simplified reticle is persisted in profile.cfg.
                 || value == "2147483648 2147483648 2147483648"
+                // The game itself writes the same sentinel with hyphens.
+                || value == "2147483648-2147483648-2147483648"
                 || (value.split_ascii_whitespace().count() == 3
                     && value
                         .split_ascii_whitespace()

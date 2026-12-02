@@ -62,6 +62,21 @@ describe('online preset publish payload', () => {
   });
 });
 
+describe('online preset publish binding fields', () => {
+  it('sends only snapshot binding fields, dropping runtime id and editable', () => {
+    const current = structuredClone(defaults);
+    current.gameSettings!.bindings = [
+      {id: 'b1', editable: true, input: 'C', command: '+jump', context: 0, heldCommand: null, occurrence: 0},
+      {id: 'b2', editable: true, input: 'w', command: '+forward', context: 0, heldCommand: '+walk', occurrence: 0},
+    ] as never;
+    const {snapshot} = buildPublishPayload(current, defaults);
+    for (const binding of snapshot.gameSettings?.bindings ?? []) {
+      expect(Object.keys(binding).every(key => ['input', 'command', 'context', 'heldCommand', 'occurrence'].includes(key))).toBe(true);
+    }
+    expect(snapshot.gameSettings?.bindings).toContainEqual({input: 'C', command: '+jump', context: 0, occurrence: 0});
+  });
+});
+
 describe('launch option privacy filter', () => {
   it('removes flag groups that reveal local paths or e-mail addresses', () => {
     expect(sanitizePublishLaunchOptions('-novid -config "C:\\Users\\me\\a.cfg" +fps_max 0')).toEqual({

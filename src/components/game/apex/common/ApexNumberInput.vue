@@ -304,8 +304,8 @@ function onPointerLockError() {
   box-sizing: border-box;
   min-width: 72px;
   max-width: 72px;
-  min-height: var(--app-control-height-compact);
-  height: var(--app-control-height-compact);
+  min-height: var(--app-control-height-input);
+  height: var(--app-control-height-input);
   padding: 0 4px;
   font-size: 12px;
   text-align: center;

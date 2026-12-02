@@ -4,8 +4,8 @@
   "description": "Capability for main and auxiliary windows",
   "windows": [
     "main",
-    "about-window",
     "apex-quick-preset-window",
+    "apex-online-presets-window",
     "apex-config-export-window",
     "apex-config-import-window",
     "repair-store-window",

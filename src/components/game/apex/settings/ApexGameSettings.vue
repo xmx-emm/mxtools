@@ -150,8 +150,40 @@ function setColorMode(field: ApexGameSettingDefinition, value: unknown) {
   }
 }
 
+const fieldsById = new Map(ApexGameSettingsData.map(field => [field.id, field]));
+const groupParentIds = new Set(ApexGameSettingsData.flatMap(field => (field.parent ? [field.parent] : [])));
+/** User-chosen expand state per parent; absent means "follow the parent toggle". */
+const groupOverrides = ref<Record<string, boolean>>({});
+
+function ancestorsOf(field: ApexGameSettingDefinition): ApexGameSettingDefinition[] {
+  const ancestors: ApexGameSettingDefinition[] = [];
+  for (let parent = field.parent ? fieldsById.get(field.parent) : undefined; parent;
+    parent = parent.parent ? fieldsById.get(parent.parent) : undefined) {
+    ancestors.push(parent);
+  }
+  return ancestors;
+}
+
+function isGroupParent(field: ApexGameSettingDefinition): boolean {
+  return groupParentIds.has(field.id);
+}
+
+function isGroupExpanded(field: ApexGameSettingDefinition): boolean {
+  return groupOverrides.value[field.id] ?? isApexGameSettingToggleEnabled(field, valueFor(field));
+}
+
+function toggleGroup(field: ApexGameSettingDefinition) {
+  groupOverrides.value = {...groupOverrides.value, [field.id]: !isGroupExpanded(field)};
+}
+
 function setValue(field: ApexGameSettingDefinition, value: string) {
   if (isDisabled(field)) return;
+  if (isGroupParent(field) && field.id in groupOverrides.value) {
+    // Switching the parent re-aligns its group: on expands, off collapses.
+    const next = {...groupOverrides.value};
+    delete next[field.id];
+    groupOverrides.value = next;
+  }
   const linkedValues = field.options?.find(option => option.value === value)?.values;
   if (linkedValues) {
     for (const [key, linkedValue] of Object.entries(linkedValues)) {
@@ -225,6 +257,8 @@ const visibleFields = computed(() => ApexGameSettingsData.filter(field => (
         || 'laserSightColor' in apex_store.game_settings_values.profile)
       : (field.readKey ?? field.key) in apex_store.game_settings_values[field.file]))
   && matchesField(field)
+  // Searching lists every match; otherwise children follow their parent's expand state.
+  && (Boolean(query.value) || ancestorsOf(field).every(isGroupExpanded))
 )));
 
 const unknownEntries = computed(() => getApexGameSettingsReviewEntries(
@@ -338,6 +372,17 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
 <template>
   <div class="game-settings d-flex flex-column h-100 min-height-0">
     <div class="settings-toolbar">
+      <v-text-field
+        v-model="search"
+        density="compact"
+        variant="outlined"
+        hide-details
+        clearable
+        prepend-inner-icon="mdi-magnify"
+        :placeholder="t('apexGameSettings.search')"
+        :aria-label="t('apexGameSettings.search')"
+        class="mx-search-field settings-search"
+      />
       <div class="settings-sections-shell">
         <button
           type="button"
@@ -389,21 +434,14 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
           <v-icon icon="mdi-chevron-right" size="18"/>
         </button>
       </div>
-      <v-text-field
-        v-model="search"
-        density="compact"
-        variant="outlined"
-        hide-details
-        clearable
-        prepend-inner-icon="mdi-magnify"
-        :placeholder="t('apexGameSettings.search')"
-        :aria-label="t('apexGameSettings.search')"
-        class="mx-search-field settings-search"
-      />
     </div>
 
     <v-list class="settings-list flex-grow-1 min-height-0" lines="two">
+      <!-- 切换分类时整块淡出再淡入（out-in），旧分类不会与新分类叠在一起；
+           分类内搜索过滤仍由 TransitionGroup 做逐项动画。 -->
+      <Transition name="apex-settings-section" mode="out-in">
       <TransitionGroup
+        :key="section"
         name="apex-settings-filter-list"
         tag="div"
         class="apex-settings-filter-list"
@@ -416,7 +454,9 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
           :class="{
             'setting-row--disabled': !isRgbColorField(field) && isDisabled(field),
             'setting-row--wide-control': isRgbColorField(field) || isRangeField(field),
+            'setting-row--child': Boolean(field.parent),
           }"
+          :style="field.parent ? {'--setting-depth': ancestorsOf(field).length} : undefined"
           :title="t('apexLaunchOptions.ui.rightClickTip')"
           @contextmenu.prevent="showSettingTip(field)"
         >
@@ -437,6 +477,17 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
           <template #subtitle><div class="setting-description">{{ t(field.descriptionKey) }}</div></template>
           <template #append>
             <div class="setting-row-append">
+              <v-btn
+                v-if="isGroupParent(field)"
+                icon="mdi-chevron-down"
+                density="compact"
+                variant="text"
+                class="mx-compact-icon-button setting-group-toggle"
+                :class="{'setting-group-toggle--collapsed': !isGroupExpanded(field)}"
+                :aria-expanded="isGroupExpanded(field)"
+                :aria-label="t(isGroupExpanded(field) ? 'apexGameSettings.collapseGroup' : 'apexGameSettings.expandGroup', {setting: t(field.labelKey)})"
+                @click.stop="toggleGroup(field)"
+              />
               <ApexRgbColorInput
                 v-if="isRgbColorField(field)"
                 :model-value="valueFor(field)"
@@ -571,6 +622,7 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
         {{ t('apexGameSettings.empty') }}
       </div>
       </TransitionGroup>
+      </Transition>
     </v-list>
   </div>
 </template>
@@ -687,6 +739,16 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
   transform: translateY(-6px);
 }
 .apex-settings-filter-list-leave-active { position: absolute; width: 100%; }
+.apex-settings-section-enter-active {
+  transition:
+    opacity var(--app-motion-base) var(--app-ease-standard),
+    transform var(--app-motion-base) var(--app-ease-emphasized);
+}
+.apex-settings-section-leave-active {
+  transition: opacity var(--app-motion-fast) var(--app-ease-standard);
+}
+.apex-settings-section-enter-from { opacity: 0; transform: translateY(8px); }
+.apex-settings-section-leave-to { opacity: 0; }
 .setting-row {
   border-bottom: 1px solid rgba(var(--v-border-color), 0.1);
   transition: background-color var(--app-motion-fast) var(--app-ease-standard);
@@ -697,6 +759,24 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
 .setting-row :deep(.v-list-item-title) { white-space: normal; }
 .setting-row :deep(.v-list-item__append) { align-self: center; min-width: 0; }
 .setting-row--disabled :deep(.v-list-item__content) { opacity: 0.46; }
+.setting-row--child {
+  position: relative;
+  padding-inline-start: calc(16px + var(--setting-depth, 1) * 22px) !important;
+  background: rgba(var(--v-theme-on-surface), 0.015);
+}
+.setting-row--child::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(16px + (var(--setting-depth, 1) - 1) * 22px + 7px);
+  width: 2px;
+  border-radius: 1px;
+  background: rgba(var(--v-theme-primary), 0.28);
+  content: '';
+}
+.setting-group-toggle { margin-inline-end: 6px; }
+.setting-group-toggle :deep(.v-icon) { transition: transform var(--app-motion-fast) var(--app-ease-standard); }
+.setting-group-toggle--collapsed :deep(.v-icon) { transform: rotate(-90deg); }
 .setting-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 650; line-height: 1.35; white-space: normal; }
 .setting-title-row > span { min-width: 0; overflow-wrap: anywhere; }
 .setting-title-row code { color: rgba(var(--v-theme-on-surface), 0.42); font-size: 11px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -746,6 +826,9 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
 }
 @media (prefers-reduced-motion: reduce) {
   .settings-scroll-hint,
-  .settings-scroll-hint :deep(.v-icon) { transition: none; }
+  .settings-scroll-hint :deep(.v-icon),
+  .apex-settings-section-enter-active,
+  .apex-settings-section-leave-active { transition: none; }
+  .apex-settings-section-enter-from { transform: none; }
 }
 </style>

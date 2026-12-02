@@ -38,6 +38,8 @@ export const apexConfigMessages = {
     openTip: 'Open help for “{setting}”',
     scrollSectionsLeft: 'View more categories to the left',
     scrollSectionsRight: 'View more categories to the right',
+    expandGroup: 'Show sub-settings of {setting}',
+    collapseGroup: 'Hide sub-settings of {setting}',
     sections: {
       gameplay: 'Gameplay', aiming: 'Aiming', bindings: 'Bindings', controller: 'Controller',
       audio: 'Audio', hud: 'HUD', accessibility: 'Accessibility', privacy: 'Privacy', unknown: 'Review later',

@@ -21,7 +21,7 @@ describe('Apex quick preset sensitivity typography', () => {
 
   it('keeps the sensitivity help text behind the shared hover tip button', () => {
     expect(source).toContain('class="quick-preset-number-setting-row game-page-row-tip-host"');
-    expect(source).toContain(":title=\"t('apexLaunchOptions.ui.rightClickTip')\"");
+    expect(source).toContain(":title=\"game_setting_hover('mouseSensitivity')\"");
     expect(source).toContain('@contextmenu.prevent="show_game_setting_tip(\'mouseSensitivity\')"');
     expect(source).not.toContain('<span class="quick-preset-hint">{{ t(\'apexQuickPreset.mouseSensitivityHint\') }}</span>');
     expect(source).toContain(':title="t(\'apexQuickPreset.mouseSensitivityHint\')"');

@@ -30,18 +30,71 @@ export function clampQuickPresetMouseSensitivity(value: number): number {
   );
 }
 
-/** 比例预设(与启动项 letterbox aspect 一致; 仅宽≥高的横屏比例) */
+/** 自定义比例允许的范围：仅横屏(宽≥高)，上限覆盖 32:9 等超宽带鱼屏。 */
+export const ASPECT_CUSTOM_MIN = 1;
+export const ASPECT_CUSTOM_MAX = 4;
+
+/** 比例值统一保留 4 位小数，与启动项 mat_letterbox_aspect_goal 写入格式一致。 */
+export function roundAspectValue(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+function aspect(width: number, height: number, label = `${width}:${height}`): ApexAspectPreset {
+  return { label, width, height, aspectValue: roundAspectValue(width / height) };
+}
+
+/** 比例预设(与启动项 letterbox aspect 一致; 仅宽≥高的横屏比例)。label 是语言无关的 W:H 文本。 */
 export const aspectPresets: ApexAspectPreset[] = [
-  { label: 'apexQuickPreset.aspect.1_1', aspectValue: 1 },
-  { label: 'apexQuickPreset.aspect.2_1', aspectValue: 2 },
-  { label: 'apexQuickPreset.aspect.4_3', aspectValue: 1.3333 },
-  { label: 'apexQuickPreset.aspect.5_4', aspectValue: 1.25 },
-  { label: 'apexQuickPreset.aspect.3_2', aspectValue: 1.5 },
-  { label: 'apexQuickPreset.aspect.16_10', aspectValue: 1.6 },
-  { label: 'apexQuickPreset.aspect.16_9', aspectValue: 1.7778 },
-  { label: 'apexQuickPreset.aspect.21_9', aspectValue: 2.3333 },
-  { label: 'apexQuickPreset.aspect.32_9', aspectValue: 3.5556 },
+  aspect(1, 1),
+  aspect(5, 4),
+  aspect(4, 3),
+  aspect(3, 2),
+  aspect(16, 10),
+  aspect(5, 3),
+  aspect(16, 9),
+  aspect(17, 9),
+  aspect(2, 1),
+  aspect(39, 18, '19.5:9'),
+  aspect(20, 9),
+  aspect(21, 9),
+  aspect(32, 9),
 ];
+
+/** 由 W:H 计算比例值；非正数、非有限值或超出允许范围时返回 null。 */
+export function aspectValueFromRatio(width: number, height: number): number | null {
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  const value = roundAspectValue(w / h);
+  return value >= ASPECT_CUSTOM_MIN && value <= ASPECT_CUSTOM_MAX ? value : null;
+}
+
+/** 把比例值还原成 W:H；先查预设，再找分母不超过 20 的整数比，都不匹配时返回 null。 */
+export function aspectRatioParts(value: number | null | undefined): { width: number; height: number } | null {
+  if (value == null || !Number.isFinite(value) || value <= 0) return null;
+  const preset = findAspectPresetByValue(value);
+  if (preset) return { width: preset.width, height: preset.height };
+  for (let height = 1; height <= 20; height += 1) {
+    const width = Math.round(value * height);
+    if (width > 0 && Math.abs(roundAspectValue(width / height) - value) < 0.0002) return { width, height };
+  }
+  return null;
+}
+
+/** 比例的显示文本：预设显示其标签，可约成整数比时显示 W:H，否则显示两位小数。 */
+export function formatAspectRatio(value: number): string {
+  const preset = findAspectPresetByValue(value);
+  if (preset) return preset.label;
+  const parts = aspectRatioParts(value);
+  return parts ? `${parts.width}:${parts.height}` : value.toFixed(2);
+}
+
+/** 自定义比例归一化：合法时返回 4 位小数的值，否则 null。 */
+export function normalizeCustomAspectValue(value: number): number | null {
+  if (!Number.isFinite(value)) return null;
+  const rounded = roundAspectValue(value);
+  return rounded >= ASPECT_CUSTOM_MIN && rounded <= ASPECT_CUSTOM_MAX ? rounded : null;
+}
 
 export function sortedAspectPresets(values: ApexAspectPreset[] = aspectPresets): ApexAspectPreset[] {
   return [...values].sort((a, b) => a.aspectValue - b.aspectValue);
@@ -250,7 +303,7 @@ export const quickPresetVideoConfigToggles: ApexQuickPresetVideoToggle[] = [
   },
   {
     key: 'texture_filter_aniso16',
-    label: 'apexVideoConfig.options.aniso16',
+    label: 'apexQuickPreset.video.aniso16',
     tipIdentifier: 'group.textureFilter',
     defaultEnabled: true,
     onValues: { 'setting.mat_forceaniso': '16', 'setting.mat_mip_linear': '1' },

@@ -87,6 +87,11 @@ export function renderAppxManifest({
             <desktop:ExecutionAlias Alias="${xml(executable)}" />
           </uap3:AppExecutionAlias>
         </uap3:Extension>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="mxtools">
+            <uap:DisplayName>${xml(displayName)}</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>

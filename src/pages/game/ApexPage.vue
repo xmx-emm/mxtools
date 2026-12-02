@@ -24,7 +24,6 @@ import ApexVideoConfigApply from '@/components/game/apex/video_config/ApexVideoC
 import ApexVideoConfigRecoveryNotice from '@/components/game/apex/video_config/ApexVideoConfigRecoveryNotice.vue';
 import ApexGameSettings from '@/components/game/apex/settings/ApexGameSettings.vue';
 import ApexGameSettingsApply from '@/components/game/apex/settings/ApexGameSettingsApply.vue';
-import ApexOnlinePresetsDialog from '@/components/game/apex/preset/ApexOnlinePresetsDialog.vue';
 import ApexConfigHistoryDialog from '@/components/game/apex/history/ApexConfigHistoryDialog.vue';
 import ApexResetDefaultsDialog from '@/components/game/apex/history/ApexResetDefaultsDialog.vue';
 import {openApexConfigSnapshotWindow, openRepairToolWindow} from '@/utils/windows.ts';
@@ -32,7 +31,6 @@ import GameRefreshIconButton from '@/components/game/common/GameRefreshIconButto
 import GameVersionStatus from '@/components/game/common/GameVersionStatus.vue';
 import GameTipDialog from '@/components/game/common/GameTipDialog.vue';
 import {useApexStore} from '@/stores/game/apex.ts';
-import {useSettingsStore} from '@/stores/settings.ts';
 import {ApexPageTypeEnum} from '@/enum.ts';
 import {registerHmrCleanup} from '@/utils/hmr.ts';
 import {startTauriStoreOnce} from '@/utils/tauri_store.ts';
@@ -60,7 +58,6 @@ const steam_store = useSteamStore();
 const { check_is_steam_running } = steam_store;
 const ea_store = useEaStore();
 const apex_store = useApexStore();
-const settings_store = useSettingsStore();
 const router = useRouter();
 
 const is_initial_content_loading = computed(() => {
@@ -381,6 +378,21 @@ function open_quick_preset() {
   apex_store.open_quick_preset_window();
 }
 
+function open_online_presets() {
+  if (!isTauriRuntime) {
+    void router.push({
+      path: '/apex-online-presets',
+      query: apex_store.launcher_selection_key
+        ? {account: apex_store.launcher_selection_key}
+        : undefined,
+    });
+    return;
+  }
+  void import('@/utils/windows.ts')
+    .then(({openApexOnlinePresetsWindow}) => openApexOnlinePresetsWindow(apex_store.launcher_selection_key))
+    .catch((error) => console.warn('open apex online presets failed', error));
+}
+
 function open_launch_repair() {
   if (!isTauriRuntime) {
     void router.push({
@@ -400,10 +412,11 @@ async function open_config_export() {
     const snapshot = await apex_store.build_config_snapshot({launchOptions: true, videoConfig: true,
       gameSettings: true, aiming: true, controller: true, bindings: true});
     await openApexConfigSnapshotWindow('export', undefined, apex_store.launcher_selection_key, JSON.stringify(snapshot));
-  } catch (error) { toast.error(String(error)); }
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error));
+  }
 }
 
-const online_presets_dialog = ref(false);
 
 async function open_config_import() {
   if (!isTauriRuntime) return;
@@ -444,33 +457,24 @@ async function open_config_import() {
       />
       <div class="apex-page-toolbar-controls">
         <div class="apex-toolbar-utility-actions">
-          <div v-if="settings_store.betaFeaturesEnabled" class="apex-toolbar-control-slot apex-beta-tool-slot">
-            <v-btn
-              icon="mdi-auto-fix"
-              size="small"
-              variant="text"
-              density="compact"
-              class="apex-preset-btn"
-              :title="t('apex.launchRepairTip')"
-              :aria-label="t('apex.launchRepairTip')"
-              @click="open_launch_repair"
-            />
-            <span
-              class="mx-beta-badge apex-toolbar-beta-badge"
-              :title="t('settings.betaFeaturesHint')"
-            >{{ t('common.beta') }}</span>
-          </div>
           <div class="apex-toolbar-control-slot">
             <v-btn
               size="small"
               variant="text"
               density="compact"
-              class="apex-preset-btn"
+              class="apex-preset-btn apex-quick-preset-btn"
               :title="t('apex.pagePresetTip')"
               :aria-label="t('apex.pagePresetTip')"
               @click="open_quick_preset"
             >
-              <v-icon icon="mdi-lightning-bolt-outline" size="small" />
+              <span class="apex-bolt" aria-hidden="true">
+                <svg class="apex-bolt-arcs" viewBox="0 0 28 28" focusable="false">
+                  <path class="apex-bolt-arc apex-bolt-arc--1" d="M2 8l4 2.5-2 2.5 4.5 2"/>
+                  <path class="apex-bolt-arc apex-bolt-arc--2" d="M26 10l-4 2 2.5 2.5-4.5 2.5"/>
+                  <path class="apex-bolt-arc apex-bolt-arc--3" d="M9 26l3-3.5 2 2 3.5-3.5"/>
+                </svg>
+                <v-icon icon="mdi-lightning-bolt" size="small" class="apex-bolt-icon" />
+              </span>
             </v-btn>
           </div>
           <div class="apex-toolbar-control-slot">
@@ -478,12 +482,17 @@ async function open_config_import() {
               size="small"
               variant="text"
               density="compact"
-              class="apex-preset-btn"
-              :title="t('apex.configSnapshot.exportTip')"
-              :aria-label="t('apex.configSnapshot.exportTip')"
-              @click="open_config_export"
+              class="apex-preset-btn apex-cloud-preset-btn"
+              :title="t('apex.onlinePresets.toolbarTip')"
+              :aria-label="t('apex.onlinePresets.toolbarTip')"
+              @click="open_online_presets"
             >
-              <v-icon icon="mdi-application-export" size="small" />
+              <span class="apex-cloud" aria-hidden="true">
+                <span class="apex-cloud-dot apex-cloud-dot--1"/>
+                <span class="apex-cloud-dot apex-cloud-dot--2"/>
+                <span class="apex-cloud-dot apex-cloud-dot--3"/>
+                <v-icon icon="mdi-cloud-outline" size="small" class="apex-cloud-icon" />
+              </span>
             </v-btn>
           </div>
           <div class="apex-toolbar-control-slot">
@@ -496,19 +505,32 @@ async function open_config_import() {
               :aria-label="t('apex.configSnapshot.importTip')"
               @click="open_config_import"
             >
-              <v-icon icon="mdi-application-import" size="small" />
+              <v-icon icon="mdi-tray-arrow-down" size="small" />
             </v-btn>
           </div>
           <div class="apex-toolbar-control-slot">
             <v-btn
-              icon="mdi-cloud-outline"
               size="small"
               variant="text"
               density="compact"
               class="apex-preset-btn"
-              :title="t('apex.onlinePresets.toolbarTip')"
-              :aria-label="t('apex.onlinePresets.toolbarTip')"
-              @click="online_presets_dialog = true"
+              :title="t('apex.configSnapshot.exportTip')"
+              :aria-label="t('apex.configSnapshot.exportTip')"
+              @click="open_config_export"
+            >
+              <v-icon icon="mdi-tray-arrow-up" size="small" />
+            </v-btn>
+          </div>
+          <div class="apex-toolbar-control-slot">
+            <v-btn
+              icon="mdi-hammer-wrench"
+              size="small"
+              variant="text"
+              density="compact"
+              class="apex-preset-btn"
+              :title="t('apex.launchRepairTip')"
+              :aria-label="t('apex.launchRepairTip')"
+              @click="open_launch_repair"
             />
           </div>
         </div>
@@ -665,7 +687,6 @@ async function open_config_import() {
     <ApexSemiAutomaticDownloadLanguage v-if="apex_store.download_miles_language_semi_automatic_dialog"/>
     <ApexAutoDownloadLanguage v-if="apex_store.download_miles_language_auto_dialog"/>
     <ApexAutoDownloadMilesLanguageEa v-if="apex_store.download_miles_language_auto_dialog_ea"/>
-    <ApexOnlinePresetsDialog v-model="online_presets_dialog"/>
     <ApexConfigHistoryDialog/>
     <ApexResetDefaultsDialog/>
   </v-col>
@@ -688,17 +709,20 @@ async function open_config_import() {
   text-align: center;
 }
 
+/* 游戏页头：不加外框，账户在左；工具组与页面切换是两组同规格的 28px 描边控件。 */
 .apex-page-toolbar {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   width: 100%;
   min-width: 0;
+  min-height: 40px;
+  padding: 0;
 }
 
 .apex-page-toolbar-user {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -715,8 +739,15 @@ async function open_config_import() {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
   flex-shrink: 0;
+  height: var(--game-page-control-height);
+  border: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: var(--app-radius-sm);
+  overflow: visible;
+}
+
+.apex-toolbar-utility-actions > .apex-toolbar-control-slot + .apex-toolbar-control-slot {
+  border-left: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .apex-page-switcher {
@@ -733,18 +764,7 @@ async function open_config_import() {
   position: relative;
   display: flex;
   align-items: center;
-  height: var(--game-page-control-height);
-}
-
-.apex-toolbar-beta-badge {
-  position: absolute;
-  z-index: 2;
-  top: -7px;
-  right: -9px;
-  min-height: 12px;
-  padding-inline: 3px;
-  font-size: 6px;
-  pointer-events: none;
+  height: 100%;
 }
 
 .apex-toolbar-control-slot :deep(.v-btn-toggle),
@@ -753,14 +773,19 @@ async function open_config_import() {
 }
 
 .apex-preset-btn {
-  min-width: var(--game-page-control-height) !important;
-  width: var(--game-page-control-height) !important;
-  max-width: var(--game-page-control-height) !important;
-  min-height: var(--game-page-control-height) !important;
-  height: var(--game-page-control-height) !important;
+  min-width: 32px !important;
+  width: 32px !important;
+  max-width: 32px !important;
+  height: calc(var(--game-page-control-height) - 2px) !important;
+  min-height: 0 !important;
   padding-inline: 0 !important;
   margin: 0 !important;
-  color: rgba(var(--v-theme-on-surface), 0.55) !important;
+  border-radius: 0 !important;
+  color: rgba(var(--v-theme-on-surface), 0.62) !important;
+}
+
+.apex-preset-btn:not(.apex-quick-preset-btn):not(.apex-cloud-preset-btn):hover {
+  color: rgba(var(--v-theme-on-surface), 0.92) !important;
 }
 
 .apex-preset-btn :deep(.v-btn__content) {
@@ -772,6 +797,146 @@ async function open_config_import() {
 
 .apex-preset-btn :deep(.v-icon) {
   font-size: 16px;
+}
+
+/* 快速预设：闪电持续放电；减少动态效果时保持静止。 */
+.apex-quick-preset-btn {
+  overflow: visible !important;
+  color: #ffc83d !important;
+}
+
+.apex-quick-preset-btn :deep(.v-btn__overlay),
+.apex-quick-preset-btn :deep(.v-btn__underlay) {
+  border-radius: inherit;
+}
+
+.apex-bolt,
+.apex-cloud {
+  transition: transform var(--app-motion-base, 150ms) ease;
+}
+
+/* 悬停只放大外层容器，不改子元素动画参数，避免动画被重置打断。 */
+.apex-quick-preset-btn:hover .apex-bolt,
+.apex-quick-preset-btn:focus-visible .apex-bolt,
+.apex-cloud-preset-btn:hover .apex-cloud,
+.apex-cloud-preset-btn:focus-visible .apex-cloud {
+  transform: scale(1.15);
+}
+
+.apex-bolt {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.apex-bolt-icon {
+  position: relative;
+  z-index: 1;
+  color: #ffc83d;
+  filter: drop-shadow(0 0 2px rgba(255, 200, 61, 0.8));
+  animation: apex-bolt-flicker 1.6s linear infinite;
+}
+
+.apex-bolt-arcs {
+  position: absolute;
+  inset: -6px;
+  width: 28px;
+  height: 28px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.apex-bolt-arc {
+  fill: none;
+  stroke: #9fe3ff;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 14;
+  stroke-dashoffset: 14;
+  opacity: 0;
+  filter: drop-shadow(0 0 1.5px #4fc3ff);
+  animation: apex-bolt-arc 1.2s linear infinite;
+}
+
+.apex-bolt-arc--2 { animation-delay: 0.4s; }
+.apex-bolt-arc--3 { animation-delay: 0.8s; }
+
+
+@keyframes apex-bolt-flicker {
+  0%, 100% { filter: drop-shadow(0 0 2px rgba(255, 200, 61, 0.8)); color: #ffc83d; }
+  18% { filter: drop-shadow(0 0 4px #ffe680) drop-shadow(0 0 8px #ffb300); color: #fff3b8; }
+  24% { filter: drop-shadow(0 0 1px rgba(255, 210, 80, 0.5)); color: #e8b232; }
+  32% { filter: drop-shadow(0 0 5px #fff2a8) drop-shadow(0 0 10px #ffb300); color: #ffffff; }
+  50% { filter: drop-shadow(0 0 3px #ffd54f); color: #ffd54f; }
+  72% { filter: drop-shadow(0 0 4px #ffe680) drop-shadow(0 0 7px #ffb300); color: #fff3b8; }
+}
+
+@keyframes apex-bolt-arc {
+  0% { stroke-dashoffset: 14; opacity: 0; }
+  15% { stroke-dashoffset: 6; opacity: 1; }
+  45% { stroke-dashoffset: -4; opacity: 0.85; }
+  70%, 100% { stroke-dashoffset: -14; opacity: 0; }
+}
+
+/* 在线预设：云朵轻浮，下方数据点持续上行同步。 */
+.apex-cloud-preset-btn {
+  overflow: visible !important;
+  color: #7cc8ff !important;
+}
+
+.apex-cloud {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.apex-cloud-icon {
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 0 2px rgba(124, 200, 255, 0.55));
+  animation: apex-cloud-float 2.4s ease-in-out infinite;
+}
+
+.apex-cloud-dot {
+  position: absolute;
+  bottom: -3px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #9fe3ff;
+  box-shadow: 0 0 3px #4fc3ff;
+  opacity: 0;
+  animation: apex-cloud-sync 1.5s ease-out infinite;
+}
+
+.apex-cloud-dot--1 { left: 4px; }
+.apex-cloud-dot--2 { left: 7px; animation-delay: 0.5s; }
+.apex-cloud-dot--3 { left: 10px; animation-delay: 1s; }
+
+
+@keyframes apex-cloud-float {
+  0%, 100% { transform: translateY(0); filter: drop-shadow(0 0 2px rgba(124, 200, 255, 0.45)); }
+  50% { transform: translateY(-1.5px); filter: drop-shadow(0 0 5px rgba(124, 200, 255, 0.85)); }
+}
+
+@keyframes apex-cloud-sync {
+  0% { transform: translateY(0); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translateY(-9px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apex-bolt-icon,
+  .apex-bolt-arc,
+  .apex-cloud-icon,
+  .apex-cloud-dot {
+    animation: none;
+  }
 }
 
 .apex-page-type-toggle {
@@ -814,6 +979,7 @@ async function open_config_import() {
     margin-left: 0;
     justify-content: space-between;
   }
+
 
   .apex-page-switcher {
     flex: 1 1 auto;

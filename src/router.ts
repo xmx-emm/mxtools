@@ -7,7 +7,7 @@ import {setAppLocale} from '@/i18n/i18n.ts';
 import {applyDocumentLocale, resolveLocale} from '@/utils/locale.ts';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {
-  openAboutWindow,
+  openApexOnlinePresetsWindow,
   openApexQuickPresetWindow,
   openRepairToolWindow,
 } from '@/utils/windows.ts';
@@ -29,8 +29,8 @@ function getTauriCurrentWindow() {
 }
 
 const HomeView = () => import('./views/HomeView.vue');
-const AboutView = () => import('./views/AboutView.vue');
 const ApexQuickPresetWindowView = () => import('./views/ApexQuickPresetWindowView.vue');
+const ApexOnlinePresetsWindowView = () => import('./views/ApexOnlinePresetsWindowView.vue');
 const ApexConfigExportWindowView = () => import('./views/ApexConfigExportWindowView.vue');
 const ApexConfigImportWindowView = () => import('./views/ApexConfigImportWindowView.vue');
 const SettingsView = () => import('./views/SettingsView.vue');
@@ -58,6 +58,7 @@ const PubgPage = () => import('./pages/game/PubgPage.vue');
 export const RESTORE_LAST_ROUTE_EXCLUDED_PATHS: readonly string[] = [
   '/about',
   '/apex-quick-preset',
+  '/apex-online-presets',
   '/apex-config-import',
   '/apex-config-export',
   '/repair-store',
@@ -229,8 +230,10 @@ const routes = [
   },
   { path: '/tools', component: HomeView, redirect: '/game', children: tools, name: 'Tools' },
 
-  { path: '/about', component: AboutView },
+  // 关于页已并入设置；旧链接跳到设置页。
+  { path: '/about', redirect: '/settings' },
   { path: '/apex-quick-preset', component: ApexQuickPresetWindowView },
+  { path: '/apex-online-presets', component: ApexOnlinePresetsWindowView },
   { path: '/apex-config-export', component: ApexConfigExportWindowView },
   { path: '/apex-config-import', component: ApexConfigImportWindowView },
   { path: '/repair-store', component: AppRepairPage, meta: {repairToolTarget: 'store'} },
@@ -241,11 +244,7 @@ const routes = [
   {
     path: '/repair-apex-launch',
     component: ApexLaunchRepairPage,
-    meta: {
-      repairToolTarget: 'apex-launch',
-      beta: true,
-      betaFallback: '/app_repair',
-    },
+    meta: {repairToolTarget: 'apex-launch'},
   },
 
   // 404
@@ -432,16 +431,6 @@ router.beforeEach(async (to, from, next) => {
     return;
   }
 
-  // 主窗口不渲染 /about，改为打开独立关于窗口并取消本次导航
-  if (toPathOnly === '/about') {
-    const win = getTauriCurrentWindow();
-    if (win?.label === 'main') {
-      openAboutWindow();
-      next(false);
-      return;
-    }
-  }
-
   if (toPathOnly === '/apex-quick-preset') {
     const win = getTauriCurrentWindow();
     if (win?.label === 'main') {
@@ -452,8 +441,18 @@ router.beforeEach(async (to, from, next) => {
     }
   }
 
-  // 快捷预设独立窗：不走主窗口恢复路由逻辑
-  if (toPathOnly === '/apex-quick-preset') {
+  if (toPathOnly === '/apex-online-presets') {
+    const win = getTauriCurrentWindow();
+    if (win?.label === 'main') {
+      void openApexOnlinePresetsWindow()
+        .catch((error) => console.warn('open apex online presets route failed', error));
+      next(false);
+      return;
+    }
+  }
+
+  // 快捷预设、在线预设独立窗：不走主窗口恢复路由逻辑
+  if (toPathOnly === '/apex-quick-preset' || toPathOnly === '/apex-online-presets') {
     next();
     return;
   }

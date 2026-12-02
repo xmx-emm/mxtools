@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {effectScope, nextTick, reactive, type Ref} from 'vue';
+import {effectScope, type Ref} from 'vue';
 import type {OnlinePresetComment, OnlinePresetListItem} from '@/types/online.ts';
 
 const mocks = vi.hoisted(() => ({
@@ -9,11 +9,22 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@/ipc/commands.ts', () => ({...mocks,
   onlinePresetPublish: vi.fn(), onlinePresetReport: vi.fn(), onlinePresetUse: vi.fn(),
+  onlineMyPresets: vi.fn(), onlinePresetCommentReplies: vi.fn(), onlinePresetLike: vi.fn(),
+  onlinePresetProfile: vi.fn(), onlinePresetRemove: vi.fn(), onlinePresetRestore: vi.fn(),
+  onlinePresetRevise: vi.fn(), onlinePresetSetReplyMail: vi.fn(), onlinePresetUpdateInfo: vi.fn(),
+  onlinePresetVersions: vi.fn(),
 }));
 vi.mock('@/stores/game/apex.ts', () => ({useApexStore: () => ({})}));
 vi.mock('@/utils/windows.ts', () => ({openApexConfigSnapshotWindow: vi.fn()}));
+vi.mock('@/utils/game/apex_online_preset_open.ts', () => ({openOnlinePresetPreview: vi.fn()}));
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({writeText: vi.fn()}));
+vi.mock('@/ipc/error.ts', () => ({IpcCommandError: class IpcCommandError extends Error { code = ''; }}));
 vi.mock('vue-i18n', () => ({useI18n: () => ({t: (key: string) => key})}));
 vi.mock('vue-toastification', () => ({useToast: () => mocks}));
+vi.mock('@/composables/useOnlineAccount.ts', async () => {
+  const {ref} = await vi.importActual<typeof import('vue')>('vue');
+  return {useOnlineAccount: () => ({account: ref(null), startLogin: vi.fn()})};
+});
 vi.mock('vue', async () => ({...await vi.importActual<typeof import('vue')>('vue'),
   useSSRContext: () => ({modules: new Set()}),
 }));
@@ -30,13 +41,14 @@ vi.mock('vuetify/components/VIcon', () => ({VIcon: {}}));
 vi.mock('vuetify/components/transitions', () => ({VExpandTransition: {}}));
 vi.mock('vuetify/components/VSelect', () => ({VSelect: {}}));
 vi.mock('vuetify/components/VAlert', () => ({VAlert: {}}));
-import Component from '@/components/game/apex/preset/ApexOnlinePresetsDialog.vue';
+vi.mock('vuetify/components/VSwitch', () => ({VSwitch: {}}));
+import Component from '@/components/game/apex/preset/ApexOnlinePresetsPanel.vue';
 
 type State = {
   comment_body: Ref<string>; reply_to_id: Ref<string>; comment_sending: Ref<boolean>;
   comments: Ref<OnlinePresetComment[]>;
   toggle_comments(preset: OnlinePresetListItem): Promise<void>;
-  submit_comment(): Promise<void>; close(): void; reload(): void;
+  submit_comment(): Promise<void>; reload(): void;
 };
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -47,15 +59,14 @@ function deferred<T>() {
 const preset = (id: string) => ({id}) as OnlinePresetListItem;
 const comments = (id: string) => [{id, body: id}] as OnlinePresetComment[];
 const scopes: ReturnType<typeof effectScope>[] = [];
-function setupDialog() {
-  const props = reactive({modelValue: true});
+function setupPanel() {
   const scope = effectScope();
   scopes.push(scope);
   const setup = (Component as unknown as {
     setup(props: object, context: {expose: () => void; emit: () => void}): State;
   }).setup;
-  const state = scope.run(() => setup(props, {expose: vi.fn(), emit: vi.fn()}))!;
-  return {state, props};
+  const state = scope.run(() => setup({}, {expose: vi.fn(), emit: vi.fn()}))!;
+  return {state};
 }
 beforeEach(() => {
   vi.resetAllMocks();
@@ -65,7 +76,7 @@ afterEach(() => {scopes.splice(0).forEach(scope => scope.stop());});
 
 describe('online preset comment submission races', () => {
   it('submits the captured target and reply, clears its draft and refreshes on success', async () => {
-    const {state} = setupDialog();
+    const {state} = setupPanel();
     await state.toggle_comments(preset('a'));
     const create = deferred<void>();
     mocks.onlinePresetCommentCreate.mockReturnValueOnce(create.promise);
@@ -85,9 +96,9 @@ describe('online preset comment submission races', () => {
     expect(state.comment_sending.value).toBe(false);
   });
 
-  it.each(['switch', 'reopen-same', 'close', 'prop-close', 'reload'])(
+  it.each(['switch', 'reopen-same', 'collapse', 'reload'])(
     'does not clear or refresh the new editor after create resolves: %s', async action => {
-      const {state, props} = setupDialog();
+      const {state} = setupPanel();
       await state.toggle_comments(preset('a'));
       const create = deferred<void>();
       mocks.onlinePresetCommentCreate.mockReturnValueOnce(create.promise);
@@ -98,8 +109,7 @@ describe('online preset comment submission races', () => {
         await state.toggle_comments(preset('a'));
         await state.toggle_comments(preset('a'));
       }
-      if (action === 'close') state.close();
-      if (action === 'prop-close') {props.modelValue = false; await nextTick();}
+      if (action === 'collapse') await state.toggle_comments(preset('a'));
       if (action === 'reload') state.reload();
       state.comment_body.value = 'new draft';
       state.reply_to_id.value = 'new parent';
@@ -116,7 +126,7 @@ describe('online preset comment submission races', () => {
   );
 
   it.each(['resolve', 'reject'] as const)('ignores a stale refresh %s while a newer submission is pending', async outcome => {
-    const {state} = setupDialog();
+    const {state} = setupPanel();
     await state.toggle_comments(preset('a'));
     const refresh = deferred<OnlinePresetComment[]>();
     mocks.onlinePresetComments.mockReturnValueOnce(refresh.promise);
@@ -144,7 +154,7 @@ describe('online preset comment submission races', () => {
   });
 
   it('keeps the draft on create failure and reports an active refresh failure after success', async () => {
-    const {state} = setupDialog();
+    const {state} = setupPanel();
     await state.toggle_comments(preset('a'));
     state.comment_body.value = 'retry';
     mocks.onlinePresetCommentCreate.mockRejectedValueOnce(new Error('create failed'));

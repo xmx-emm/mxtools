@@ -29,6 +29,8 @@ import {
   quickPresetLaunchOptionToggles,
   quickPresetGameSettingToggles,
   quickPresetVideoConfigToggles,
+  findAspectPresetByValue,
+  roundAspectValue,
   sortedAspectPresets,
 } from '@/data/presets/apex_quick_preset.ts';
 import type {
@@ -39,6 +41,7 @@ import type {
   ResolutionLockAxis,
 } from '@/types/apex_quick_preset.ts';
 import {isApexVideoConfigImpl} from '@/types/apex.ts';
+import ApexAspectCustomInput from '@/components/game/apex/common/ApexAspectCustomInput.vue';
 import {isSteamLaunchOptionsImpl} from '@/types/steam.ts';
 import {
   buildQuickPresetPreview,
@@ -80,6 +83,28 @@ const local_display = ref<PrimaryDisplayInfo | null>(null);
 
 const fps_cap = ref(144);
 const aspect_value = ref<number | null>(null);
+/** 比例按钮组的“自定义”项；选中时才显示 W:H 输入。 */
+const ASPECT_CUSTOM_OPTION = 'custom';
+const DEFAULT_CUSTOM_ASPECT = roundAspectValue(21 / 9);
+const aspect_custom_mode = ref(false);
+const aspect_toggle_value = computed<number | typeof ASPECT_CUSTOM_OPTION | null>({
+  get: () => (aspect_custom_mode.value ? ASPECT_CUSTOM_OPTION : aspect_value.value),
+  set: (next) => {
+    if (next === ASPECT_CUSTOM_OPTION) {
+      aspect_custom_mode.value = true;
+      aspect_value.value ??= DEFAULT_CUSTOM_ASPECT;
+      return;
+    }
+    aspect_custom_mode.value = false;
+    aspect_value.value = next ?? null;
+  },
+});
+
+/** 载入比例时，不在预设列表里的值自动切到“自定义”。 */
+function set_loaded_aspect(value: number | null) {
+  aspect_value.value = value;
+  aspect_custom_mode.value = value != null && !findAspectPresetByValue(value);
+}
 const lock_axis = ref<ResolutionLockAxis>('width');
 const enable_resolution_preset = ref(false);
 const enable_graphics_preset = ref(false);
@@ -206,7 +231,7 @@ const resolution_preview = computed(() => {
 function sync_options_from_store(info: PrimaryDisplayInfo) {
   const controls = resolveQuickPresetInitialControls(info, apex_store, apex_store.video_config_values);
   fps_cap.value = controls.fpsCap;
-  aspect_value.value = controls.aspectValue;
+  set_loaded_aspect(controls.aspectValue);
   lock_axis.value = controls.lockAxis;
   enable_resolution_preset.value = controls.enableResolutionPreset;
   enable_graphics_preset.value = controls.enableGraphicsPreset;
@@ -318,11 +343,11 @@ async function load_display_info() {
       local_display.value = info;
       apex_store.set_quick_preset_display(info);
       fps_cap.value = defaultFpsCap(info.maxRefreshRate);
-      aspect_value.value = resolveQuickPresetInitialAspectValue(
+      set_loaded_aspect(resolveQuickPresetInitialAspectValue(
         false,
         info.aspectRatio,
         info.aspectRatio,
-      );
+      ));
       return;
     }
     const info = await getPrimaryDisplayInfo();
@@ -365,6 +390,32 @@ async function load_display_info() {
 function on_close() {
   if (apex_store.quick_preset_applying) return;
   void getCurrentWindow().close();
+}
+
+function option_hover_text(description?: string): string {
+  const more = t('apexLaunchOptions.ui.rightClickMore');
+  const text = description ? t(description).trim() : '';
+  return text ? `${text}
+${more}` : more;
+}
+
+function launch_option_hover(toggle: ApexQuickPresetLaunchOptionToggle): string {
+  return option_hover_text(findLaunchOptionRef(toggle)?.description);
+}
+
+function reticle_hover(): string {
+  return option_hover_text('apexLaunchOptions.reticleColor.description');
+}
+
+function video_option_hover(toggle: ApexQuickPresetVideoToggle): string {
+  const row = ApexVideoConfig.find(
+    (item) => typeof item !== 'string' && isApexVideoConfigImpl(item) && item.identifier === toggle.tipIdentifier,
+  );
+  return option_hover_text(row && typeof row !== 'string' ? row.description : undefined);
+}
+
+function game_setting_hover(fieldId: string): string {
+  return option_hover_text(`apexGameSettings.fields.${fieldId}.description`);
 }
 
 function show_launch_option_tip(toggle: ApexQuickPresetLaunchOptionToggle) {
@@ -633,14 +684,14 @@ onBeforeUnmount(() => {
                       <v-btn size="small" value="height">{{ t('apexQuickPreset.lockHeight') }}</v-btn>
                     </v-btn-toggle>
                   </div>
-                  <div class="quick-preset-setting-line">
+                  <div class="quick-preset-setting-line quick-preset-aspect-line">
                     <div
                       class="quick-preset-segment-scroll"
                       role="region"
                       :aria-label="t('apexQuickPreset.aspectPreset')"
                     >
                       <v-btn-toggle
-                        v-model="aspect_value"
+                        v-model="aspect_toggle_value"
                         density="compact"
                         color="primary"
                         variant="text"
@@ -654,10 +705,19 @@ onBeforeUnmount(() => {
                           :value="item.aspectValue"
                           size="small"
                         >
-                          {{ t(item.label) }}
+                          {{ item.label }}
+                        </v-btn>
+                        <v-btn :value="ASPECT_CUSTOM_OPTION" size="small">
+                          {{ t('apexQuickPreset.customAspect') }}
                         </v-btn>
                       </v-btn-toggle>
                     </div>
+                    <ApexAspectCustomInput
+                      v-if="aspect_custom_mode"
+                      hide-label
+                      :model-value="aspect_value"
+                      @apply="aspect_value = $event"
+                    />
                     <div v-if="resolution_preview" class="quick-preset-inline-summary">
                       {{ t('apexQuickPreset.resolutionPreview') }}:
                       <strong>{{ resolution_preview.width }} &times; {{ resolution_preview.height }}</strong>
@@ -702,7 +762,7 @@ onBeforeUnmount(() => {
                 v-for="opt in quickPresetLaunchOptionToggles"
                 :key="opt.key"
                 class="option-tip-wrap game-page-row-tip-host"
-                :title="t('apexLaunchOptions.ui.rightClickTip')"
+                :title="launch_option_hover(opt)"
                 @contextmenu.prevent="show_launch_option_tip(opt)"
               >
                 <v-checkbox
@@ -724,7 +784,7 @@ onBeforeUnmount(() => {
               </div>
               <div
                 class="option-tip-wrap game-page-row-tip-host"
-                :title="t('apexLaunchOptions.ui.rightClickTip')"
+                :title="reticle_hover()"
                 @contextmenu.prevent="show_reticle_tip()"
               >
                 <v-checkbox
@@ -807,7 +867,7 @@ onBeforeUnmount(() => {
                 v-for="opt in quickPresetVideoConfigToggles"
                 :key="opt.key"
                 class="option-tip-wrap game-page-row-tip-host"
-                :title="t('apexLaunchOptions.ui.rightClickTip')"
+                :title="video_option_hover(opt)"
                 @contextmenu.prevent="show_video_option_tip(opt)"
               >
                 <v-checkbox
@@ -840,7 +900,7 @@ onBeforeUnmount(() => {
                 v-for="opt in quickPresetGameSettingToggles"
                 :key="opt[0]"
                 class="option-tip-wrap game-page-row-tip-host"
-                :title="t('apexLaunchOptions.ui.rightClickTip')"
+                :title="game_setting_hover(opt[0])"
                 @contextmenu.prevent="show_game_setting_tip(opt[0])"
               >
                 <v-checkbox
@@ -871,7 +931,7 @@ onBeforeUnmount(() => {
             <div class="quick-preset-number-setting">
               <div
                 class="quick-preset-number-setting-row game-page-row-tip-host"
-                :title="t('apexLaunchOptions.ui.rightClickTip')"
+                :title="game_setting_hover('mouseSensitivity')"
                 @contextmenu.prevent="show_game_setting_tip('mouseSensitivity')"
               >
                 <div class="quick-preset-number-setting-label">
@@ -1058,6 +1118,7 @@ onBeforeUnmount(() => {
   z-index: 2;
   top: 0;
   padding-block: 8px;
+  border-bottom: 1px solid var(--app-border);
   background: var(--app-layer-raised);
 }
 
@@ -1089,7 +1150,9 @@ onBeforeUnmount(() => {
   min-height: var(--app-control-height-compact) !important;
   height: var(--app-control-height-compact) !important;
   max-width: 100%;
-  padding: 0 4px !important;
+  /* 负外边距抵消按钮内边距，让头像左缘与上方“目标账户”对齐。 */
+  margin-left: -4px;
+  padding: 0 6px 0 4px !important;
   border-radius: var(--app-radius-sm) !important;
   color: inherit;
   font-size: inherit;
@@ -1244,15 +1307,18 @@ onBeforeUnmount(() => {
 .info-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) repeat(3, minmax(0, 1fr));
+  align-items: stretch;
   margin: 0;
 }
 
+/* 每格固定为“小标题 + 一行值”，值行统一为紧凑控件高度，账户按钮与纯文本对齐。 */
 .info-item {
   display: flex;
   min-width: 0;
   flex-direction: column;
+  justify-content: center;
   gap: 2px;
-  padding: 3px 10px;
+  padding: 0 14px;
   border-left: 1px solid var(--app-border);
 }
 
@@ -1268,12 +1334,16 @@ onBeforeUnmount(() => {
 }
 
 .info-val {
+  display: flex;
+  align-items: center;
+  min-height: var(--app-control-height-compact);
   margin: 0;
   min-width: 0;
   color: rgba(var(--v-theme-on-surface), 0.86);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
@@ -1327,6 +1397,16 @@ onBeforeUnmount(() => {
   align-items: center;
   min-width: 0;
   gap: 12px;
+}
+
+/* 比例预设较多：按钮组独占一行完整显示，自定义输入与分辨率预览放到下一行。 */
+.quick-preset-aspect-line {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.quick-preset-aspect-line > .quick-preset-segment-scroll {
+  flex-basis: 100%;
 }
 
 .quick-preset-inline-summary {

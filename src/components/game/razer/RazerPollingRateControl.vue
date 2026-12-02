@@ -159,10 +159,10 @@ function formatRate(rate: number) {
 </template>
 
 <style scoped>
-.razer-device { padding: 0 8px 18px; border-bottom: 1px solid var(--app-border); }
+.razer-device { padding: 14px 16px 16px; border: 1px solid var(--app-border); border-radius: var(--app-radius-lg); background: var(--app-layer-raised); box-shadow: var(--app-shadow-sm); }
 .razer-device__heading, .razer-device__actions { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-3); }
-.razer-device__heading h2 { margin: 0; font-size: 12px; font-weight: 680; line-height: 1.4; }
-.razer-device__heading span, .razer-device__actions > span, .razer-device__empty { color: rgba(var(--v-theme-on-surface), .55); font-size: 11px; line-height: 1.45; }
+.razer-device__heading h2 { margin: 0; font-size: 14px; font-weight: 680; line-height: 1.35; }
+.razer-device__heading span, .razer-device__actions > span, .razer-device__empty { color: rgba(var(--v-theme-on-surface), .6); font-size: 12px; line-height: 1.5; }
 .razer-device__selector { max-width: 360px; margin-top: 12px; }
 .razer-device__meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .razer-device__meta span { color: rgba(var(--v-theme-on-surface), .55); font-size: 11px; }

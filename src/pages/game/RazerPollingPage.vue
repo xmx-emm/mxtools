@@ -646,13 +646,13 @@ onUnmounted(() => {
 .razer-page-content { display: grid; gap: var(--app-space-5); padding-bottom: var(--app-space-6); }
 .razer-background { overflow: hidden; }
 .razer-background > header, .razer-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }
-.razer-background h2, .razer-section-heading h2 { margin: 0; font-size: 12px; font-weight: 680; }
-.razer-background p, .razer-section-heading p { margin: 3px 0 0; color: rgba(var(--v-theme-on-surface), .5); font-size: 10px; line-height: 1.45; }
+.razer-background h2, .razer-section-heading h2 { margin: 0; font-size: 14px; font-weight: 680; line-height: 1.35; }
+.razer-background p, .razer-section-heading p { margin: 4px 0 0; color: rgba(var(--v-theme-on-surface), .6); font-size: 12px; line-height: 1.5; }
 .razer-autostart-row { border-top: 1px solid var(--app-border); }
-.razer-auto-status { margin: 0; padding: 0 16px 12px; color: rgb(var(--v-theme-primary)); font-size: 11px; }
+.razer-auto-status { margin: 0; padding: 0 16px 12px; color: rgb(var(--v-theme-primary)); font-size: 12px; }
 .razer-autostart-row :deep(.background-autostart--compact) { min-width: 0; padding: 8px 16px; box-sizing: border-box; }
-.razer-idle-rate { display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: center; gap: 16px; min-height: 58px; padding: 8px 16px; border-top: 1px solid var(--app-border); font-size: 11px; }
-.razer-games, .razer-scan-results { border-top: 1px solid var(--app-border); border-bottom: 1px solid var(--app-border); }
+.razer-idle-rate { display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: center; gap: 16px; min-height: 58px; padding: 8px 16px; border-top: 1px solid var(--app-border); font-size: 12px; }
+.razer-games, .razer-scan-results { overflow: hidden; border: 1px solid var(--app-border); border-radius: var(--app-radius-lg); background: var(--app-layer-raised); box-shadow: var(--app-shadow-sm); }
 .razer-section-heading > span { color: rgba(var(--v-theme-on-surface), .45); font-size: 11px; }
 .razer-game-list, .razer-other-games { border-top: 1px solid var(--app-border); }
 .razer-game-row { display: grid; grid-template-columns: 42px minmax(0, 1fr) minmax(0, 280px) 180px 28px; align-items: center; gap: 12px; min-height: 68px; padding: 9px 16px; }
@@ -663,24 +663,24 @@ onUnmounted(() => {
 .razer-game-meta { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
 .razer-game-meta-col { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 2px; }
 .razer-other-row > div { flex: 1; }
-.razer-game-copy strong, .razer-other-row strong { overflow-wrap: anywhere; font-size: 11px; font-weight: 640; }
-.razer-other-row span { color: rgba(var(--v-theme-on-surface), .48); font-size: 9px; line-height: 1.4; }
+.razer-game-copy strong, .razer-other-row strong { overflow-wrap: anywhere; font-size: 13px; font-weight: 640; }
+.razer-other-row span { color: rgba(var(--v-theme-on-surface), .56); font-size: 11px; line-height: 1.4; }
 .razer-game-meta span { max-width: 100%; overflow: hidden; color: rgba(var(--v-theme-on-surface), .48); font-size: 11px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .razer-source-statuses { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; }
-.razer-source-statuses > span { padding: 3px 7px; border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); color: rgba(var(--v-theme-on-surface), .56); font-size: 9px; }
+.razer-source-statuses > span { padding: 3px 7px; border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); color: rgba(var(--v-theme-on-surface), .56); font-size: 11px; }
 .razer-source--partial, .razer-source--failed { color: rgb(var(--v-theme-warning)) !important; }
-.razer-other-toggle { display: flex; align-items: center; width: 100%; min-height: 42px; gap: 7px; padding: 0 16px; border: 0; border-top: 1px solid var(--app-border); color: inherit; background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
+.razer-other-toggle { display: flex; align-items: center; width: 100%; min-height: 42px; gap: 7px; padding: 0 16px; border: 0; border-top: 1px solid var(--app-border); color: inherit; background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
 .razer-other-toggle:hover { background: var(--app-hover); }
 .razer-other-games > .app-search-field { margin: 12px 16px; max-width: 360px; }
 .razer-other-row { display: flex; align-items: center; justify-content: space-between; min-height: 54px; gap: 14px; padding: 8px 16px; }
-.razer-empty { margin: 0; padding: 18px 16px; color: rgba(var(--v-theme-on-surface), .5); font-size: 10px; }
+.razer-empty { margin: 0; padding: 18px 16px; color: rgba(var(--v-theme-on-surface), .56); font-size: 12px; }
 .razer-verify-dialog { border: 1px solid var(--app-border); border-radius: var(--app-radius-md) !important; }
 .razer-verify-dialog__icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: var(--app-radius-sm); color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .1); }
 .razer-verify-dialog__copy { margin: 0; color: rgba(var(--v-theme-on-surface), .72); font-size: 12px; line-height: 1.65; }
 .razer-manual-form { display: grid; gap: 12px; }
 .razer-manual-files { display: grid; max-height: 180px; overflow-y: auto; }
 .razer-manual-files > div { display: flex; align-items: center; min-width: 0; gap: 8px; border-bottom: 1px solid var(--app-border); }
-.razer-manual-files span { flex: 1; min-width: 0; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.razer-manual-files span { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 @container workspace (max-width: 680px) {
   .razer-page-header { align-items: flex-start; flex-direction: column; }
   .razer-page-actions { justify-content: flex-start; }

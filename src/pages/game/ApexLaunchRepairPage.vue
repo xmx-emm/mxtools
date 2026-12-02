@@ -29,6 +29,10 @@ import {
   type ApexLaunchRepairPhase,
 } from '@/utils/apex-launch-repair-state.ts';
 import {
+  formatApexLaunchRepairParams,
+  mergeApexLaunchRepairBatchActions,
+} from '@/utils/apex-launch-repair-actions.ts';
+import {
   emitApexConfigChanged,
   listenApexLaunchRepairAccount,
 } from '@/utils/game/apex_config_events.ts';
@@ -90,15 +94,9 @@ const visibleResults = computed(() => (
 const issueCount = computed(() => results.value.filter(result => (
   result.status === 'warning' || result.status === 'error'
 )).length);
-const availableBatchActions = computed(() => {
-  const byId = new Map<string, ApexLaunchRepairAction>();
-  for (const result of results.value) {
-    for (const action of result.actions) {
-      if (action.mode === 'batch') byId.set(action.id, action);
-    }
-  }
-  return [...byId.values()];
-});
+const availableBatchActions = computed<ApexLaunchRepairAction[]>(() => (
+  mergeApexLaunchRepairBatchActions(results.value)
+));
 const recommendedActions = computed(() => availableBatchActions.value
   .filter(action => action.recommended)
   .map(action => action.id));
@@ -230,7 +228,9 @@ function checkDetail(checkId: string): string {
   const result = resultFor(checkId);
   if (!result) return checkDescription(checkId);
   const key = `apexLaunchRepair.checks.${checkId}.details.${result.detailCode}`;
-  return te(key) ? t(key, result.params) : checkDescription(checkId);
+  return te(key)
+    ? t(key, formatApexLaunchRepairParams(result.params, locale.value))
+    : checkDescription(checkId);
 }
 
 function batchActions(result: ApexLaunchRepairCheckResult | undefined) {
@@ -276,9 +276,9 @@ function browserPreviewResults(): ApexLaunchRepairCheckResult[] {
     {
       id: 'anti_cheat',
       status: 'warning',
-      detailCode: 'serviceMissing',
-      params: {},
-      actions: [{id: 'repair_eac', mode: 'batch', requiresAdmin: true, restartRequired: false, recommended: true}],
+      detailCode: 'javelinServiceMissing',
+      params: {kind: 'javelin', serviceState: 'missing'},
+      actions: [{id: 'repair_ea_anticheat', mode: 'batch', requiresAdmin: true, restartRequired: false, recommended: true}],
     },
     {id: 'crash_logs', status: 'info', detailCode: 'detected', params: {}, actions: []},
     {id: 'configuration', status: 'info', detailCode: 'customLaunchOptions', params: {}, actions: []},
@@ -599,9 +599,6 @@ onBeforeUnmount(() => {
             <div class="apex-launch-repair-summary__copy">
               <div class="apex-launch-repair-summary__title">
                 <h1>{{ stageTitle }}</h1>
-                <span class="mx-beta-badge" :title="t('settings.betaFeaturesHint')">
-                  {{ t('common.beta') }}
-                </span>
               </div>
               <p>{{ stageSubtitle }}</p>
             </div>

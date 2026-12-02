@@ -5,6 +5,7 @@ import {getCurrentWindow} from '@tauri-apps/api/window';
 import {useRoute} from 'vue-router';
 import type {UnlistenFn} from '@tauri-apps/api/event';
 import AppTopBar from '@/components/AppTopBar.vue';
+import {applyWindowRoundedCorners} from '@/ipc/commands.ts';
 import ApexQuickPresetDialog from '@/components/game/apex/preset/ApexQuickPresetDialog.vue';
 import ApexSteamManualDownloadMilesLanguage
   from '@/components/game/apex/launch/language/steam/ApexManualDownloadMilesLanguage.vue';
@@ -67,7 +68,9 @@ onMounted(async () => {
     return;
   }
   const currentWindow = getCurrentWindow();
-  void currentWindow.setDecorations(false).catch(() => undefined);
+  void currentWindow.setDecorations(false)
+    .then(() => applyWindowRoundedCorners())
+    .catch(() => undefined);
   unlistenAccount = await listenApexQuickPresetAccount(({accountKey}) => {
     if (accountKey === requestedAccountKey) return;
     void initialize(accountKey);
@@ -91,6 +94,7 @@ onBeforeUnmount(() => {
     <AppTopBar
       :title="t('apexQuickPreset.title')"
       :close-disabled="apexStore.quick_preset_applying"
+      :minimizable="false"
     />
     <div class="quick-preset-window-body">
       <ApexQuickPresetDialog v-if="ready" :key="presetSession"/>

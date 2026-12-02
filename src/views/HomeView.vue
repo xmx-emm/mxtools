@@ -2,9 +2,12 @@
 import Navigation from '@/components/Navigation.vue';
 import AppTopBar from '@/components/AppTopBar.vue';
 import AppCommandPalette from '@/components/command/AppCommandPalette.vue';
+import OnlineLoginDialog from '@/components/settings/OnlineLoginDialog.vue';
 import {useCommandPalette} from '@/composables/useCommandPalette.ts';
+import {useOnlinePresetLinks} from '@/composables/useOnlinePresetLinks.ts';
 
 const {openCommandPalette} = useCommandPalette();
+useOnlinePresetLinks();
 </script>
 
 <template>
@@ -19,6 +22,7 @@ const {openCommandPalette} = useCommandPalette();
       </router-view>
     </div>
     <AppCommandPalette />
+    <OnlineLoginDialog />
   </v-main>
 </template>
 

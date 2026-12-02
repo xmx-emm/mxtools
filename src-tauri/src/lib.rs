@@ -21,6 +21,7 @@ mod online;
 mod package_breakaway;
 mod port_forwarding;
 mod portable_update;
+mod preset_link;
 mod razer_polling;
 mod rdp;
 mod registry;
@@ -29,6 +30,7 @@ mod system;
 mod tray;
 mod user;
 mod utils;
+mod window_corners;
 mod windows_shell;
 
 use crate::app_info::get_app_info;
@@ -101,13 +103,15 @@ use crate::input_method::{
 use crate::logger::{get_log_folder_path, get_logs_for_feedback, write_frontend_log};
 use crate::network_repair::{diagnose_network_repair_check, repair_network};
 use crate::online::auth::{
-    online_auth_cancel_device_login, online_auth_get_account, online_auth_logout,
-    online_auth_open_verification, online_auth_poll_device_login, online_auth_start_device_login,
+    online_auth_cancel_login, online_auth_get_account, online_auth_login, online_auth_logout,
 };
 use crate::online::avatar::online_auth_get_avatar;
 use crate::online::presets::{
     online_preset_comment_create, online_preset_comments, online_preset_publish,
-    online_preset_report, online_preset_use, online_presets_list,
+    online_preset_detail, online_preset_report, online_preset_use, online_presets_list,
+    online_my_presets, online_preset_comment_replies, online_preset_like, online_preset_profile,
+    online_preset_remove, online_preset_restore, online_preset_revise,
+    online_preset_set_reply_mail, online_preset_update_info, online_preset_versions,
 };
 use crate::port_forwarding::{
     create_multiple_port_forwarding, del_port_forwarding, get_port_forwarding,
@@ -139,6 +143,9 @@ use crate::user::{
     add_windows_user, delete_windows_user, get_windows_users, modify_windows_user_password,
     rename_windows_user,
 };
+use crate::window_corners::window_apply_rounded_corners;
+use crate::preset_link::{online_preset_take_pending_link, PendingPresetLink};
+use tauri_plugin_deep_link::DeepLinkExt;
 use crate::windows_shell::repair_windows_icon_cache;
 
 #[cfg(feature = "devtools")]
@@ -176,6 +183,26 @@ fn init_windows_console_utf8() {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Registers `mxtools://` for unpackaged builds (MSIX declares it in the
+/// manifest) and routes cold-start and later preset links to the main window.
+fn setup_preset_links<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let deep_link = app.deep_link();
+    if !crate::app_info::is_packaged_app() {
+        if let Err(error) = deep_link.register_all() {
+            log_error!("Failed to register the mxtools:// link handler: {error}");
+        }
+    }
+    if let Ok(Some(urls)) = deep_link.get_current() {
+        let urls: Vec<String> = urls.iter().map(ToString::to_string).collect();
+        crate::preset_link::handle_urls(app, &urls);
+    }
+    let handle = app.clone();
+    deep_link.on_open_url(move |event| {
+        let urls: Vec<String> = event.urls().iter().map(ToString::to_string).collect();
+        crate::preset_link::handle_urls(&handle, &urls);
+    });
+}
+
 pub fn run() {
     if let Some(exit_code) = portable_update::try_run_helper() {
         std::process::exit(exit_code);
@@ -203,6 +230,9 @@ pub fn run() {
                 }
             }
         }))
+        // Second-instance deep links are forwarded here by single-instance's
+        // `deep-link` feature; cold-start links are read in setup.
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_pinia::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
@@ -214,6 +244,7 @@ pub fn run() {
                 .args(["--autostart"])
                 .build(),
         )
+        .manage(PendingPresetLink::default())
         .setup(|app| {
             #[cfg(all(windows, debug_assertions))]
             {
@@ -228,6 +259,7 @@ pub fn run() {
             if LaunchMode::current() == LaunchMode::Interactive {
                 ensure_main_window(app.handle()).map_err(|error| error.to_string())?;
             }
+            setup_preset_links(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -238,6 +270,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // 日志及调试控制台
             open_devtools,
+            window_apply_rounded_corners,
+            online_preset_take_pending_link,
             write_frontend_log,
             get_logs_for_feedback,
             get_log_folder_path,
@@ -261,20 +295,29 @@ pub fn run() {
             background_runtime_configure,
             destroy_main_window,
             // Online account (apex.0w0.online)
-            online_auth_start_device_login,
-            online_auth_open_verification,
-            online_auth_poll_device_login,
-            online_auth_cancel_device_login,
+            online_auth_login,
+            online_auth_cancel_login,
             online_auth_get_account,
             online_auth_get_avatar,
             online_auth_logout,
             // Online presets
             online_presets_list,
             online_preset_use,
+            online_preset_detail,
             online_preset_publish,
             online_preset_comments,
             online_preset_comment_create,
             online_preset_report,
+            online_my_presets,
+            online_preset_comment_replies,
+            online_preset_like,
+            online_preset_profile,
+            online_preset_remove,
+            online_preset_restore,
+            online_preset_revise,
+            online_preset_set_reply_mail,
+            online_preset_update_info,
+            online_preset_versions,
             //System
             system_info,
             system_total_memory_mb,

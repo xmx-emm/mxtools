@@ -31,11 +31,11 @@ async function clearHistory() {
 </script>
 
 <template>
-  <v-container class="downloads-page">
-    <header class="downloads-header">
-      <div>
-        <h1>{{ t('downloads.title') }}</h1>
-        <p class="text-medium-emphasis">{{ t('downloads.subtitle') }}</p>
+  <div class="app-page downloads-page">
+    <header class="app-page__header">
+      <div class="app-page__heading">
+        <h1 class="app-page__title">{{ t('downloads.title') }}</h1>
+        <p class="app-page__subtitle">{{ t('downloads.subtitle') }}</p>
       </div>
       <div class="downloads-actions">
         <v-btn variant="text" icon="mdi-refresh" :aria-label="t('downloads.refresh')" :title="t('downloads.refresh')" :loading="downloads.loading" :disabled="!isTauri()" @click="downloads.refresh()"/>
@@ -44,33 +44,44 @@ async function clearHistory() {
         </v-btn>
       </div>
     </header>
-    <v-alert v-if="!isTauri()" type="info" variant="tonal" class="mb-4">{{ t('downloads.desktopOnly') }}</v-alert>
-    <v-alert v-if="downloads.error" type="error" variant="tonal" class="mb-4">{{ errorMessage(downloads.error) }}</v-alert>
-    <div class="downloads-filter">
-      <v-select v-model="filter" :items="filters" :label="t('downloads.filter')" hide-details density="compact" variant="outlined"/>
-      <span class="text-medium-emphasis">{{ t('downloads.count', {count: downloads.unfinished}) }}</span>
+    <div class="app-page__scroll">
+      <main class="app-page__content downloads-content app-reveal">
+        <v-alert v-if="!isTauri()" type="info" variant="tonal" density="compact" class="downloads-alert">{{ t('downloads.desktopOnly') }}</v-alert>
+        <v-alert v-if="downloads.error" type="error" variant="tonal" density="compact" class="downloads-alert">{{ errorMessage(downloads.error) }}</v-alert>
+        <div class="downloads-filter">
+          <v-select v-model="filter" :items="filters" :label="t('downloads.filter')" hide-details density="compact" variant="outlined"/>
+          <span>{{ t('downloads.count', {count: downloads.unfinished}) }}</span>
+        </div>
+        <p class="downloads-note">{{ t('downloads.sessionHint') }}</p>
+        <section v-if="!jobs.length" class="app-section downloads-empty">
+          <v-icon icon="mdi-download" size="28" class="downloads-empty__icon"/>
+          <span>{{ t('downloads.empty') }}</span>
+        </section>
+        <DownloadJobList :jobs="jobs"/>
+      </main>
     </div>
-    <p class="downloads-note text-medium-emphasis">{{ t('downloads.sessionHint') }}</p>
-    <v-card v-if="!jobs.length" variant="outlined" class="downloads-empty">{{ t('downloads.empty') }}</v-card>
-    <DownloadJobList :jobs="jobs"/>
-  </v-container>
+  </div>
 </template>
 
 <style scoped>
-.downloads-page { max-width: 1100px; padding: 24px; }
-.downloads-header, .downloads-filter { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.downloads-header { flex-wrap: wrap; margin-bottom: 24px; }
-h1 { font-size: 24px; }
-p { font-size: 12px; line-height: 1.7; }
-.downloads-filter { justify-content: flex-start; }
+.downloads-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: flex-end; }
+.downloads-actions :deep(.v-btn) { height: var(--app-control-height-action); border-radius: var(--app-radius-sm); }
+.downloads-actions :deep(.v-btn--icon) { width: var(--app-control-height-action); }
+.downloads-alert { margin-bottom: 12px; border-radius: var(--app-radius-lg); font-size: 13px; }
+.downloads-filter { display: flex; align-items: center; gap: 12px; }
 .downloads-filter :deep(.v-input) { flex: 0 1 200px; }
 .downloads-filter :deep(.v-field__input) { min-height: var(--app-control-height-field); }
-.downloads-note { margin: 12px 0; }
-.downloads-empty { padding: 48px 20px; text-align: center; }
-@media (max-width: 600px) {
-  .downloads-page { padding: 16px; }
+.downloads-filter > span { color: rgba(var(--v-theme-on-surface), .6); font-size: 12px; }
+.downloads-note { margin: 10px 0 14px; color: rgba(var(--v-theme-on-surface), .56); font-size: 12px; line-height: 1.5; }
+.downloads-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 40px 20px;
+  color: rgba(var(--v-theme-on-surface), .64);
+  font-size: 13px;
+  text-align: center;
 }
-.downloads-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; justify-content: flex-end; }
-.downloads-actions :deep(.v-btn) { height: var(--app-control-height-compact); }
-.downloads-actions :deep(.v-btn--icon) { width: var(--app-control-height-compact); }
+.downloads-empty__icon { color: rgba(var(--v-theme-on-surface), .32); }
 </style>

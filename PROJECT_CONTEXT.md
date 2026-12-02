@@ -4,24 +4,23 @@
 
 - Online preset HTTP calls now use https://mxtools.0w0.online/api/v1 through
   online::preset_api_base. A separate debug-only MXTOOLS_PRESET_API_BASE permits
-  loopback targets. Account/device/refresh/logout HTTP calls continue to use
-  https://apex.0w0.online/api/v1 (MXTOOLS_ONLINE_API_BASE in debug builds).
-- Existing Windows credentials and snapshot v1/v2, list, use, publication,
-  comment/reply and report response contracts are retained. mxtools-web checks
-  these access tokens against the existing account /me endpoint for ownership;
-  there is no second desktop login or API-key trust. Account settings copy and
-  ONLINE_ACCOUNT_DATA_HANDLING.md describe both service destinations.
+  loopback targets. Sign-in uses the 0w0 account center (Logto OIDC issuer
+  https://account.0w0.online/oidc; MXTOOLS_ACCOUNT_ISSUER loopback override in
+  debug builds). See the Online account entry below.
+- Snapshot v1/v2, list, use, publication, comment/reply and report response
+  contracts are retained. mxtools-web verifies the Logto JWT access token
+  locally against the issuer JWKS (audience https://mxtools.0w0.online/api)
+  and uses the token `sub` as the author id; moderators come only from the
+  server's MXTOOLS_ADMIN_SUBS. Presets had no production data, so no identity
+  migration from the old Apex accounts was performed.
 - Reply previews retain the children array and optional childrenHasMore /
-  childrenNextCursor fields. When truncated, the desktop dialog displays
-  “其余回复到网站查看” even for anonymous users. The existing opener IPC receives
-  only a CUID-validated, encoded public preset ID on the fixed
-  https://mxtools.0w0.online/presets/:id#comments URL, with no credentials. Its
-  capability grants only that website preset path. The website resolves the
-  comments anchor after asynchronous detail rendering.
+  childrenNextCursor fields. When truncated, the desktop panel pages the rest
+  in-app via `online_preset_comment_replies`. The legacy website link helper
+  (`openOnlinePresetComments`) remains tested but unused by the UI; the opener
+  capability still grants only https://mxtools.0w0.online/presets/*.
 - Deploy and validate mxtools-web (persistent state volume, account reachability,
   ENABLE_PUBLIC_WRITES=true) before releasing this client. Older clients still
-  request preset endpoints on Apex and need a coordinated transition. Retain
-  Apex auth endpoints and the device authorization page. No deployment, release,
+  request preset endpoints on Apex and need a coordinated transition. No deployment, release,
   credential changes or production data migration were performed by this task.
 - Verification: cargo test online::tests --lib passed 5 tests and compiled the
   updated native client. Destination tests verify the compatible JSON contract.
@@ -55,24 +54,47 @@ noncommercial mirrors and public modified versions are allowed.
 - Frontend: Vue 3, TypeScript, Pinia, Vuetify, Vite. Desktop backend: Tauri 2
   and Rust under `src-tauri/`. Browser preview (non-Tauri Vite) mounts Vue with
   native window/system-info IPC skipped; desktop behavior is unchanged.
+- Dependency pins (2026-11-28): Tauri 2.12 / JS plugins 2.12-compatible. The
+  Tauri 2.12 runtime uses `windows` 0.62, so `src-tauri` also uses `windows`
+  0.62 and `sysinfo` 0.38 to keep a single `windows-core` build; `sysinfo`
+  0.40+ needs a migration because `System::new()` returns `Result`. Every
+  game-optimizer child process (PowerShell, powercfg, ping) must call
+  `.with_hidden_window()` (guarded by
+  `tests/src/pages/game/game-optimizer-hidden-console.test.ts`).
 - IPC wrappers: `src/ipc/commands.ts`; all calls pass through `ipcInvoke`,
   which normalizes native failures as `IpcCommandError`. Native IPC errors:
   `src-tauri/src/ipc_error.rs` defines the serialized `domain.reason` contract
   used by every fallible Tauri command.
-- Online account (Beta): `src-tauri/src/online/` signs into apex.0w0.online
-  through a browser device-authorization flow; HTTP runs in Rust reqwest
-  (`MXTOOLS_ONLINE_API_BASE` accepts only loopback URLs in debug builds), the
-  `deviceCode` never enters the WebView, and returned browser URLs must share
-  the configured API origin. Release builds use the official HTTPS origin.
-  Access tokens are reused only while at least 60 s from expiry; refreshes are
-  serialized by one process-wide lock so concurrent requests cannot spend the
-  same refresh token twice.
-  The browser-open command accepts no URL input: it uses only the unexpired,
-  origin-validated pending native login. This also supports local development
-  without widening the WebView opener allowlist.
+- Online account: `src-tauri/src/online/auth.rs` signs into the 0w0 account
+  center with OIDC authorization code + PKCE (public Native client, scopes
+  `openid offline_access profile email`, `prompt=consent`, resource
+  `https://mxtools.0w0.online/api` so the access token is a JWT for the preset
+  API). Login stays inside the app: `online_auth_login` opens an incognito
+  child WebviewWindow (`account-login-window`, 540x720, frameless with rounded
+  corners from `window_corners.rs`: DWM on Windows 11; on Windows 10 the shadow
+  is turned off (tauri#11321) and, since the page is external, a `SetWindowRgn`
+  rounded region follows resize. App windows (main in `tauri.conf.json`,
+  frameless `openWebWindow` windows) are `transparent`; `initWindowCorners`
+  (`src/utils/window_corners.ts`) asks `window_apply_rounded_corners`, and on
+  `css` mode marks `<html data-mx-window-corners>` so `global.css` clips `body`
+  to 8px corners, squared while maximized; an injected shadow-DOM bar draws the title and a close button
+  that navigates to the intercepted `http://127.0.0.1/mxtools/cancel`; new windows denied) and
+  intercepts navigation to the redirect `http://127.0.0.1/mxtools/callback`
+  before it loads; state, nonce, iss and aud are checked, closing the window
+  cancels, and the flow times out after 15 min. The public client ID
+  defaults to the Logto Native app `4s4ol0nfcvmmr7xeyo6hx`; build-time
+  `MXTOOLS_LOGTO_CLIENT_ID` overrides it (empty -> `online_auth.not_configured`).
+  The Logto app must allow the `profile` and `email` user scopes, otherwise the
+  callback returns `invalid_scope` and login fails.
+  HTTP runs in Rust reqwest; tokens never enter the WebView. Access tokens are
+  reused only while at least 60 s from expiry; refreshes are serialized by one
+  process-wide lock and must keep the same `sub`. Logout revokes the refresh
+  token. The account (id/email/name/avatar) comes from the id_token and is
+  cached with the tokens; old device-login credentials fail to parse and are
+  treated as signed out.
   The settings account row shows the account avatar (or a "登录" entry when
-  signed out). `online/avatar.rs` downloads only the `avatarUrl` from the last
-  `/me` (http(s), PNG/JPEG/WebP/GIF/AVIF, ≤512 KiB, no SVG) and returns a data
+  signed out). `online/avatar.rs` downloads only the `avatarUrl` (id_token
+  `picture`) (http(s), PNG/JPEG/WebP/GIF/AVIF, ≤512 KiB, no SVG) and returns a data
   URL through `online_auth_get_avatar`, so `img-src` stays unchanged.
   Tokens live only in the Windows Credential Manager (`MxTools/OnlineAccount`).
   Client-verifiable handling and explicitly unknown server retention/deletion
@@ -85,7 +107,8 @@ noncommercial mirrors and public modified versions are allowed.
   structured `i18n.key: detail` errors on every line of a multiline
   notification.
 - Shared desktop UI sizing lives in `src/assets/styles/search.css` and
-  `src/assets/styles/global.css`: compact tool controls are 28 px, dialog
+  `src/assets/styles/global.css`: compact tool controls are 28 px, inline
+  numeric inputs in option rows are 24 px (`--app-control-height-input`), dialog
   actions are 32 px, and standard form fields are 40 px. User-facing `mdi-*`
   icons must be imported and registered in `src/icons/mdi-icons.ts` (the SVG
   icon resolver); an unknown name renders without its declared icon.
@@ -122,6 +145,20 @@ noncommercial mirrors and public modified versions are allowed.
   file before the tray is created. Elevated relaunch starts the new process
   with `--elevated-relaunch-after <pid>`; it waits for that parent to exit
   before single-instance initialization.
+- Preset share links: `tauri-plugin-deep-link` registers `mxtools://`
+  (`plugins.deep-link` in `tauri.conf.json`; unpackaged builds call
+  `register_all()` at startup, MSIX declares a `windows.protocol` extension in
+  `scripts/msix-manifest.mjs`). Single-instance's `deep-link` feature forwards
+  second-instance links. `src-tauri/src/preset_link.rs` accepts only
+  `mxtools://preset/{cuid}`, stashes the id, shows the main window, and emits
+  `online-preset-link`; `useOnlinePresetLinks` (HomeView) takes the pending id
+  and opens the import preview via anonymous `online_preset_detail` (no usage
+  increment). The dialog's Share button copies the public
+  `https://mxtools.0w0.online/presets/{id}` link (the web detail page offers
+  "在 MxTools 中打开"), and pasting such a link into the dialog search opens it.
+- Authorized preset calls (publish/comment/report) retry once after a 401 with a
+  force-refreshed token; a second 401 or failed refresh returns
+  `online_auth.session_expired`, which the dialog turns into a relogin prompt.
 - Installed game discovery: `src-tauri/src/game_scan.rs` runs a user-triggered,
   bounded local scan of Steam/Epic/Xbox manifests and EA/Ubisoft/Battle.net
   registry or local manifests without disk-wide traversal, networking, or
@@ -214,9 +251,9 @@ noncommercial mirrors and public modified versions are allowed.
   this is not an alpha/transparency test or proof that launch arguments arrived.
   The traced HSV/helper/palette path does not establish a newly added clamp;
   an old native callback body and final rendering comparison remain unavailable.
-  Steam now starts through EA Javelin's GameServiceLauncher. The separate Beta
-  startup-repair workflow still targets EAC and can give stale missing-file/service
-  warnings on Javelin installations. The exact Steam J44 build is listed as
+  Steam now starts through EA Javelin's GameServiceLauncher; startup repair
+  detects Javelin versus EAC per install (see the startup-repair entry below).
+  The exact Steam J44 build is listed as
   launch-statically-reviewed only; configuration pages remain unverified and the
   local EA build is still J57. See `docs/GAME_LAUNCH_COMPATIBILITY.md` and
   `docs/APEX_SETTINGS_COMPATIBILITY.md`; detailed evidence stays in the Apex project.
@@ -228,6 +265,14 @@ noncommercial mirrors and public modified versions are allowed.
   parameters, and the identical 42-key videoconfig serialization are unchanged.
   Registration deltas are engine-internal or development-only; no user-visible
   parameter changed. Product data and the verified-build list remain unchanged.
+
+- On November 30, 2026 the local Steam installation is v3.0.2.40, exact
+  R5pc_r5-310_J40_CL11775409_FSv31_0_2026_11_18_15_07 (FSv31_0). The J40 audit
+  recovered 3776 ConVar registrations (+4, 0 removed, 5 field changes vs J24:
+  development-only flag changes and `net_protocol_increment` 71 -> 73); none
+  touches a product storage key, template default, binding, launch parameter or
+  video field. The full `test:apex-video-native` gate passed 47/47 and J40 is
+  registered in `verifiedGameBuilds`; snapshot in `docs/APEX_J40_PARAMETERS.md`.
 
 - PUBG launch parsing in `src/stores/game/pubg/parse.ts` uses complete token
   boundaries and protects the argument following `+exec`; graphics aliases
@@ -392,11 +437,22 @@ noncommercial mirrors and public modified versions are allowed.
   The first binding-button click starts recording; the next left click on that
   button records MOUSE1 on click, preventing its trailing click from restarting
   capture. Clicking another interactive control exits capture without binding it.
-- Apex startup repair is Beta-gated and runs in the independent
+- Apex startup repair is a stable (non-Beta) tool and runs in the independent
   `/repair-apex-launch` WebView; `src-tauri/src/game/apex_launch_repair.rs`
   owns install discovery, log classification, the action allowlist, the repair
   mutex, and one-UAC administrator batching. Configuration reset reuses Apex
-  history transactions and verified rollback.
+  history transactions and verified rollback. The anti-cheat check picks EA
+  Javelin when `EAAntiCheat.Installer.exe`, `EAAntiCheat.cfg` or
+  `EAAntiCheat.GameServiceLauncher.exe` exist in the install root (Steam),
+  otherwise EAC (`EasyAntiCheat/Settings.json`, EA App J57). Javelin checks
+  `EAAntiCheatService` plus `%ProgramFiles%\EA\AC\EAAntiCheat.GameService.exe`;
+  its `repair_ea_anticheat` admin action reruns the Steam install-script command
+  `EAAntiCheat.Installer.exe --noui --install --read-cfg` from the install root.
+  EAC logs and the 30005 driver action apply only to EAC installs. Crash records
+  count only files from the last 14 days in the real Documents known folder.
+  `src/utils/apex-launch-repair-actions.ts` merges same-id batch actions from
+  several checks (keeping any recommendation) and formats `*Bytes` params.
+  Focused native coverage: `tests/rust/src-tauri/game/apex_launch_repair_anti_cheat.rs`.
 - The Apex game-setting catalog mirrors the in-game Gameplay, HUD,
   Accessibility, and Privacy groups alongside the aiming, binding, controller,
   and audio groups. Runtime-observed encodings and confirmed numeric ranges are
@@ -667,14 +723,30 @@ noncommercial mirrors and public modified versions are allowed.
   full-row summaries with right-side chevrons and independent selection boxes.
   Expanded tables show every value, file, binding context, and occurrence.
   Loading failures show an error and retry; native close is blocked during writes.
-  Online presets use the same import page. The online-presets dialog (always
-  available from the Apex toolbar cloud button, no longer beta-gated) is a
-  card list with scope chips, usage/comment stats, inline comment panels, skeleton
-  loading, and search-aware empty text; it
+  Online presets use the same import page. They live in their own window:
+  the Apex toolbar cloud button calls `openApexOnlinePresetsWindow(accountKey)`
+  (route `/apex-online-presets`, label `apex-online-presets-window` in the
+  shared capability, redirected out of the main window and excluded from route
+  restore). `ApexOnlinePresetsWindowView` hosts `ApexOnlinePresetsPanel` plus its
+  own `OnlineLoginDialog` (HomeView is not mounted there); the Apex account key
+  arrives via `?account=` and `mx-apex-online-presets-account` without
+  rebuilding the panel. Sign-in state follows `useOnlineAccount`
+  (`mx-online-account-changed`). The panel has Browse (search/sort) and Mine
+  (`online_my_presets`, includes removed presets) views: cards show version and
+  status badges, usage/comment/like stats, optimistic preset and comment likes
+  (`online_preset_like`, rolled back on failure), inline comments with paged
+  comments and replies. Authors can edit title/description
+  (`online_preset_update_info`), publish a new version from the current config
+  with a note (`online_preset_revise`, original scopes preselected), take a
+  preset down / restore it (`online_preset_remove` / `online_preset_restore`;
+  moderator removals cannot be restored) and browse versions
+  (`online_preset_versions`). Mine also toggles reply e-mails
+  (`online_preset_profile` / `online_preset_set_reply_mail`; disabled without an
+  account e-mail). Server errors map through `onlinePresetErrorText`. The panel
   lists the service's raw CUID-paginated results, lets anonymous users fetch a
-  snapshot for review, and gates publishing, comments, one-level replies, and
-  reports on the browser device-login account. List and comment generations
-  discard late responses when filters, expanded rows, or the dialog change.
+  snapshot for review, and gates publishing, comments, likes, one-level replies
+  and reports on the 0w0 account. List and comment generations
+  discard late responses when filters, expanded rows, or the view change.
   Comment submission captures its target and invalidates stale editor updates;
   an old completion cannot clear a newer draft or loading state;
   the Rust boundary rejects unsafe preset path segments and trims comments to
@@ -975,3 +1047,6 @@ graph TD
   PreviewGuards --> RazerPollingPage
   PreviewGuards --> WindowsOverview["Windows Overview Preview"]
 ```
+- About is a Settings tab section (`components/settings/AboutSection.vue`); the
+  separate `about-window` and `AboutView` were removed and `/about` redirects
+  to `/settings`.

@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MXTools · 界面样式提案</title>
+<style>
+/*
+  设计原则（去 AI 味）：
+  1. 一种强调色，只给“当前选中 / 主操作”用；其余全部中性灰。
+  2. 不用渐变、发光、阴影堆叠、emoji、彩色竖条、卡片套卡片。
+  3. 靠字号/字重/留白分层，而不是靠边框和底色分层。
+  4. 一屏只回答一个问题：默认只显示名称 + 开关，细节（参数、说明）按需展开。
+  5. 圆角统一 6px（控件 4px），间距只用 4 的倍数。
+*/
+:root {
+  --accent: #ff7070;
+  --accent-soft: rgba(255, 112, 112, 0.14);
+  --r-ctl: 4px;
+  --r-box: 6px;
+  --font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  --mono: 'Cascadia Mono', Consolas, monospace;
+  /* 个性化：Windows 自带 Bahnschrift（DIN 风格窄体）用于标题、编号和数字，带游戏 HUD 感。 */
+  --display: 'Bahnschrift', 'DIN Alternate', 'Segoe UI', sans-serif;
+  /* 品牌第二色取自应用图标的薄荷绿工具箱，用于“安全 / 可撤销 / 已完成”。 */
+  --mint: #3fb8a0;
+  --mint-soft: rgba(63, 184, 160, 0.14);
+  --pubg: #f2a93b;
+  --cut: 8px;
+}
+html.dark {
+  /* 与应用暗色主题一致：background #17191c / surface #202328 / surface-bright #292d33 */
+  --bg: #17191c;
+  --panel: #202328;
+  --raised: #292d33;
+  --line: #33373d;
+  --text: #f3f5f7;
+  --text-2: #b4bbc3;
+  --text-3: #7f8790;
+  --hover: rgba(255, 255, 255, 0.065);
+  --ok: #6ccb5f;
+}
+html.light {
+  /* 不用纯白：底色偏灰，面板只比底色亮一级，减少刺眼的大面积白。 */
+  /* 应用浅色主题的冷灰色相（#f4f6f8 / on-surface #20262d），面板压暗一级避免刺眼白。 */
+  --bg: #eceff2;
+  --panel: #f6f7f9;
+  --raised: #e6eaee;
+  --line: #d6dce2;
+  --text: #20262d;
+  --text-2: #5b6570;
+  --text-3: #87909a;
+  --hover: rgba(31, 42, 53, 0.055);
+  --accent: #da292a;
+  --accent-soft: rgba(218, 41, 42, 0.09);
+  --ok: #107c10;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 13px/1.5 var(--font); -webkit-font-smoothing: antialiased;
+}
+.page { max-width: 1180px; margin: 0 auto; padding: 40px 32px 80px; }
+.page > header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; }
+.lead { color: var(--text-2); margin: 0 0 40px; max-width: 720px; }
+h2 { font-size: 15px; font-weight: 600; margin: 56px 0 4px; }
+.note { color: var(--text-2); margin: 0 0 16px; max-width: 760px; }
+.note b { color: var(--text); font-weight: 600; }
+
+/* ---------- 个性元素 ---------- */
+.display { font-family: var(--display); font-stretch: condensed; letter-spacing: 0.02em; }
+/* Apex 式切角：只给主按钮、游戏横幅和当前页签，其他保持普通圆角。 */
+.cut { border-radius: var(--r-ctl); }
+.idx { display: none; }
+.game-hero {
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 16px;
+  padding: 18px 24px; border-bottom: 1px solid var(--line);
+  /* 与应用 .app-page 一致：主色只做一层很淡的顶部晕染。 */
+  background: linear-gradient(180deg, var(--accent-soft), transparent);
+}
+.game-hero .logo { width: 36px; height: 36px; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; border-radius: 6px; }
+.game-hero h3 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.2; }
+.game-hero small { display: block; color: var(--text-2); margin-top: 4px; }
+.game-hero .stat { text-align: right; line-height: 1.1; }
+.game-hero .stat b { font-family: var(--display); font-size: 26px; font-weight: 600; }
+.game-hero .stat b span { color: var(--text-3); font-size: 16px; }
+.game-hero .stat small { margin-top: 2px; }
+.brand-mark { width: 32px; height: 32px; flex: none; }
+.brand-name { font-weight: 600; font-size: 14px; }
+.side .account { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: var(--r-ctl); color: var(--text-2); cursor: pointer; }
+.side .account:hover { border-color: var(--accent); color: var(--text); }
+.chip-game { font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 6px; border-radius: var(--r-ctl); color: var(--accent); background: var(--accent-soft); flex: none; }
+.chip-game.pubg { color: #c98212; background: rgba(242, 169, 59, 0.14); }
+.chip-game.sys { color: var(--text-2); background: var(--raised); }
+.tile { position: relative; overflow: hidden; }
+.tile .chip-game { position: absolute; top: 12px; right: 12px; }
+.tile b { font-size: 14px; }
+.tile .big { font-family: var(--display); font-size: 22px; font-weight: 600; display: block; margin-top: 10px; line-height: 1; }
+.tile .big small { font-size: 12px; color: var(--text-3); font-family: var(--font); margin-left: 4px; }
+.mint { color: var(--ok); }
+.undo-note { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.undo-note::before { content: '↺'; font-size: 13px; }
+.hello { display: flex; align-items: center; gap: 16px; margin-bottom: 4px; }
+.hello img { width: 44px; height: 44px; }
+.greet { font-size: 20px !important; font-weight: 600; }
+
+/* ---------- 基础控件 ---------- */
+.btn {
+  height: 32px; padding: 0 14px; border-radius: var(--r-ctl); border: 1px solid var(--line);
+  background: transparent; color: var(--text); font: inherit; cursor: pointer;
+}
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.btn.ghost { border-color: transparent; color: var(--text-2); }
+.btn.sm { height: 28px; padding: 0 10px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; }
+.seg span { height: 26px; padding: 0 12px; display: grid; place-items: center; color: var(--text-2); cursor: pointer; }
+.seg span + span { border-left: 1px solid var(--line); }
+.seg span.on { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+/* 开关：滑块作为 flex 子项与轨道一起对齐像素，避免深色下滑块看起来偏下。 */
+/* 与应用 global.css 的 .v-switch 同构：有边框的关闭轨道 + 独立带边框的滑块；滑块是 flex 子项，像素居中。 */
+.switch { box-sizing: border-box; width: 34px; height: 16px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--text) 38%, transparent); background: color-mix(in srgb, var(--text) 16%, transparent); display: inline-flex; align-items: center; flex: none; cursor: pointer; margin: 0 2px; }
+.switch::after { content: ''; box-sizing: border-box; width: 20px; height: 20px; border-radius: 50%; margin-left: -3px; background: var(--raised); border: 1px solid color-mix(in srgb, var(--text) 34%, transparent); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22); transition: transform .12s cubic-bezier(.16, 1, .3, 1); }
+.switch.on { background: var(--accent); border-color: var(--accent); }
+.switch.on::after { transform: translateX(18px); background: #fff; border-color: var(--accent); }
+.field {
+  height: 32px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: transparent;
+  color: var(--text); padding: 0 10px; font: inherit; width: 100%;
+}
+.field::placeholder { color: var(--text-3); }
+.muted { color: var(--text-2); }
+.dim { color: var(--text-3); }
+.mono { font-family: var(--mono); font-size: 12px; }
+.chev { color: var(--text-3); }
+
+/* ---------- 窗口外壳 ---------- */
+.window {
+  border: 1px solid var(--line); border-radius: var(--r-box); overflow: hidden;
+  background: var(--bg); display: grid; grid-template-columns: 184px 1fr; grid-template-rows: minmax(0, 1fr); height: 600px;
+}
+.side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 12px 8px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; }
+.avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; color: var(--text-2); font-size: 12px; font-weight: 600; flex: none; }
+.brand div { line-height: 1.25; }
+.brand small { display: block; color: var(--text-3); font-size: 11px; }
+.nav-label { color: var(--text-3); font-size: 11px; padding: 12px 10px 4px; }
+.nav a {
+  display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--r-ctl);
+  color: var(--text-2); text-decoration: none;
+}
+.nav a:hover { background: var(--hover); color: var(--text); }
+.nav a.on { background: var(--hover); color: var(--text); font-weight: 600; }
+.nav a.on::before { content: ''; width: 3px; height: 14px; border-radius: 2px; background: var(--accent); margin-left: -6px; margin-right: -3px; }
+.nav svg { width: 16px; height: 16px; flex: none; }
+.side .spacer { flex: 1; }
+.side .ver { color: var(--text-3); font-size: 11px; padding: 0 10px; }
+
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.topbar { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--line); flex: none; }
+.topbar h3 { font-size: 15px; font-weight: 600; margin: 0; }
+.topbar .grow { flex: 1; }
+.content { padding: 24px; overflow: auto; flex: 1; }
+.footer { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-top: 1px solid var(--line); flex: none; background: var(--panel); }
+.footer .grow { flex: 1; }
+
+/* ---------- 首页 ---------- */
+.greet { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+.recent { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0 32px; }
+.tile { border: 1px solid var(--line); border-radius: var(--r-box); padding: 16px; background: var(--panel); cursor: pointer; }
+.tile:hover { border-color: var(--text-3); }
+.tile b { display: block; font-weight: 600; margin-bottom: 2px; }
+.tile .dim { font-size: 12px; }
+.section-title { font-size: 12px; color: var(--text-2); margin: 0 0 8px; font-weight: 600; letter-spacing: 0.04em; }
+.list { border: 1px solid var(--line); border-radius: var(--r-box); background: var(--panel); }
+.row { display: flex; align-items: center; gap: 12px; padding: 0 16px; min-height: 48px; }
+.row + .row { border-top: 1px solid var(--line); }
+.row:hover { background: var(--hover); }
+.row .name { font-weight: 500; }
+.row .grow { flex: 1; min-width: 0; }
+.row .desc { color: var(--text-3); font-size: 12px; margin-top: 1px; }
+
+/* ---------- Apex 启动项 ---------- */
+.tabs { display: flex; gap: 20px; height: 100%; }
+.tabs a { display: flex; align-items: center; color: var(--text-2); text-decoration: none; position: relative; }
+.tabs a { font-size: 14px; }
+.tabs a.on { color: var(--text); font-weight: 600; }
+.tabs a.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); }
+.toolrow { display: flex; gap: 12px; align-items: center; margin-bottom: 20px; }
+.toolrow .field { max-width: 280px; }
+.group { margin-bottom: 24px; }
+.opt { display: flex; align-items: center; gap: 12px; padding: 0 16px; min-height: 44px; cursor: pointer; }
+.opt + .opt { border-top: 1px solid var(--line); }
+.opt:hover { background: var(--hover); }
+.opt .grow { flex: 1; min-width: 0; }
+.opt .tag-new { font-size: 10px; color: var(--accent); font-weight: 600; margin-left: 6px; }
+.opt .val { color: var(--text-3); font-size: 12px; }
+.opt { min-height: 52px; padding-block: 8px; position: relative; }
+.opt .t { line-height: 18px; }
+.opt .d { color: var(--text-3); font-size: 12px; line-height: 16px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.info { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--text-3); color: var(--text-3); font-size: 10px; font-weight: 600; display: grid; place-items: center; flex: none; opacity: 0; transition: opacity .12s; }
+.opt:hover .info { opacity: 1; }
+/* 悬停卡片：完整说明 + 实际写入的参数 + 注意事项，信息一个不少。 */
+.hovercard {
+  position: absolute; z-index: 20; top: calc(100% - 4px); left: 48px; width: 340px; padding: 12px 14px;
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-box);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); color: var(--text-2); font-size: 12px; line-height: 1.55;
+  opacity: 0; visibility: hidden; transform: translateY(-2px); transition: .12s; transition-delay: 0s; pointer-events: none;
+}
+.opt:hover .hovercard { opacity: 1; visibility: visible; transform: none; transition-delay: .35s; }
+.hovercard b { display: block; color: var(--text); font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.hovercard .k { color: var(--text-3); margin-top: 8px; }
+.hovercard code { display: block; margin-top: 2px; font-family: var(--mono); font-size: 12px; color: var(--text); word-break: break-all; }
+.hovercard .warn { margin-top: 8px; color: var(--accent); }
+.scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: none; place-items: center; z-index: 50; }
+.scrim.show { display: grid; }
+.tipdlg { width: 440px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-box); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3); }
+.tipdlg .hd { padding: 18px 20px 6px; display: flex; align-items: center; }
+.tipdlg .hd b { font-size: 15px; font-weight: 600; flex: 1; }
+.tipdlg .bd { padding: 6px 20px 8px; color: var(--text-2); line-height: 1.65; }
+.tipdlg dl { display: grid; grid-template-columns: 72px 1fr; gap: 6px 12px; margin: 14px 0 0; }
+.tipdlg dt { color: var(--text-3); }
+.tipdlg dd { margin: 0; color: var(--text); }
+.tipdlg dd code { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.tipdlg .ft { padding: 12px 20px 16px; display: flex; justify-content: flex-end; }
+.inline { display: flex; align-items: center; gap: 8px; color: var(--text-3); flex: none; }
+.inline .field { width: 64px; height: 28px; padding: 0 8px; text-align: center; }
+.inline .seg span { height: 26px; padding: 0 10px; }
+.opt.off .inline { display: none; }
+.cmd {
+  display: flex; align-items: center; gap: 12px; padding: 0 12px; height: 32px; min-width: 0; flex: 1;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--text-2);
+}
+.cmd .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+
+/* ---------- 快速预设 ---------- */
+.dialog-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+.dialog { width: 360px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--panel); }
+.dialog .hd { padding: 20px 20px 4px; }
+.dialog .hd b { font-size: 15px; font-weight: 600; }
+.dialog .hd p { margin: 2px 0 0; color: var(--text-3); font-size: 12px; }
+.dialog .bd { padding: 16px 20px; }
+.dialog .lbl { color: var(--text-2); margin-bottom: 8px; }
+.dialog .seg { display: flex; }
+.dialog .seg span { flex: 1; padding: 0; }
+.check { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.check + .check { border-top: 1px solid var(--line); }
+.check .grow { flex: 1; }
+.check .count { color: var(--text-3); font-size: 12px; }
+.check .sub { color: var(--text-3); font-size: 12px; line-height: 1.4; }
+.box { width: 16px; height: 16px; border-radius: 3px; border: 1.5px solid var(--text-3); flex: none; display: grid; place-items: center; }
+.box.on { background: var(--accent); border-color: var(--accent); }
+.box.on::after { content: ''; width: 8px; height: 4px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+.dialog .ft { padding: 12px 20px 16px; display: flex; align-items: center; gap: 8px; }
+.dialog .ft .grow { flex: 1; color: var(--text-3); font-size: 12px; }
+.qp { border: 1px solid var(--line); border-radius: var(--r-box); background: var(--panel); max-width: 920px; }
+.qp-hd { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.qp-hd > b { font-size: 15px; font-weight: 600; }
+.qp-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qp-meta .sep { width: 1px; height: 16px; background: var(--line); margin: 0 8px; }
+.qp-meta .dim + span { margin-right: 10px; }
+.qp-meta .btn { display: inline-flex; align-items: center; margin-right: 4px; }
+.qp-body { display: grid; grid-template-columns: 1fr 1fr; }
+.qp-col { padding: 8px 20px 16px; min-width: 0; }
+.qp-col + .qp-col { border-left: 1px solid var(--line); }
+.qp section { padding: 10px 0; }
+.qp section + section { border-top: 1px solid var(--line); }
+.qp h4 { margin: 2px 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.qp .check { padding: 6px 0; }
+.qp .check + .check { border-top: 0; }
+.qp-sec .grow { font-weight: 600; }
+.qp-indent { padding-left: 28px; display: grid; gap: 8px; }
+.qp-line { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.lbl2 { color: var(--text-2); }
+.seg.wrap { flex-wrap: wrap; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.qp-ft { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 8px; position: sticky; bottom: 0; background: var(--panel); border-radius: 0 0 var(--r-box) var(--r-box); }
+.qp-ft .grow { flex: 1; font-size: 12px; }
+.compare { border: 1px dashed var(--line); border-radius: var(--r-box); padding: 16px 20px; color: var(--text-2); }
+.compare ul { margin: 8px 0 0; padding-left: 18px; }
+.compare li { margin: 4px 0; }
+
+/* ---------- 设置 ---------- */
+.settings { max-width: 640px; }
+.settings .list { margin-bottom: 28px; }
+
+/* ---------- 规范表 ---------- */
+.spec { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.spec > div { border: 1px solid var(--line); border-radius: var(--r-box); padding: 14px 16px; background: var(--panel); }
+.spec b { display: block; font-weight: 600; margin-bottom: 6px; }
+.swatches { display: flex; gap: 6px; margin-top: 8px; }
+.swatches i { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>MXTools 界面样式提案</h1>
+    <button class="btn sm" id="theme">切换浅色 / 深色</button>
+  </header>
+  <p class="lead">一套更安静的界面：中性灰底，只在“选中”和“主操作”上用强调色；靠字号和颜色分出主次，说明文字保留但退到次要位置，更完整的细节悬停查看。下面是外壳、首页、Apex 启动项、快速预设和设置五个代表性画面，确认方向后再逐页落地。</p>
+
+  <h2>0 · 规范</h2>
+  <p class="note">四条规则，所有页面统一遵守。</p>
+  <div class="spec">
+    <div><b>颜色</b><span class="muted">背景 / 面板 / 线 / 三级文字，强调色只有一个。</span>
+      <div class="swatches"><i style="background:var(--bg)"></i><i style="background:var(--panel)"></i><i style="background:var(--line)"></i><i style="background:var(--text-2)"></i><i style="background:var(--accent)"></i></div></div>
+    <div><b>文字</b><span class="muted">标题 15/600，正文 13/400，说明 12 灰色。说明不删，长了就省略号 + 悬停看全文。</span></div>
+    <div><b>尺寸</b><span class="muted">工具控件 28，对话框按钮 32，输入框 32/40；列表行 44–48。间距 4 的倍数。</span></div>
+    <div><b>个性</b><span class="muted">只保留品牌图标、主色淡晕染的游戏页头和 APEX/PUBG 浅色标签；数字用 Bahnschrift。不用切角、斜纹、编号和第二品牌色。</span></div>
+    <div><b>不做</b><span class="muted">渐变、发光、emoji、胶囊徽章、彩色竖条、卡片套卡片、每行都放参数码。</span></div>
+  </div>
+
+  <h2>1 · 外壳 + 首页</h2>
+  <p class="note">侧栏从“图标栏 + 二级列表”合并为<b>一栏带文字的导航</b>，账户放在左上角（点击登录）。首页只保留“最近使用”和“全部工具”两块，去掉统计数字与装饰。</p>
+  <div class="window">
+    <aside class="side">
+      <div class="brand"><img class="brand-mark" src="mxtools-icon.png" alt=""><div><span class="brand-name">萌新工具箱</span><small>MXTOOLS 0.1.4</small></div></div>
+      <div class="account"><span class="avatar">?</span><div style="line-height:1.25">登录<small style="display:block;color:var(--text-3);font-size:11px">同步在线预设</small></div></div>
+      <nav class="nav">
+        <a class="on" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>主页</a>
+        <div class="nav-label">游戏</div>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 18H3z"/></svg>Apex</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="7" width="16" height="10" rx="2"/></svg>PUBG</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>游戏体检</a>
+        <div class="nav-label">系统</div>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5z"/></svg>修复工具</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h7l2 2h9v10H3z"/></svg>资源管理器</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14M12 5l7 7-7 7"/></svg>端口转发</a>
+      </nav>
+      <div class="spacer"></div>
+      <nav class="nav">
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>下载</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>设置</a>
+      </nav>
+      
+    </aside>
+    <section class="main">
+      <div class="topbar"><h3>主页</h3><div class="grow"></div><button class="btn sm ghost">搜索 Ctrl K</button></div>
+      <div class="content">
+        <div class="hello"><img src="mxtools-icon.png" alt=""><div><p class="greet" style="margin:0">下午好，萌新</p>
+        <p class="muted" style="margin:0">继续上次的工作，或从下面选一个工具。所有修改都能<span class="mint">一键撤销</span>。</p></div></div>
+        <div class="recent">
+          <div class="tile"><span class="chip-game cut">APEX</span><b>启动项</b><span class="dim">2 小时前</span><span class="big">6<small>项已启用</small></span></div>
+          <div class="tile"><span class="chip-game cut">APEX</span><b>快速预设</b><span class="dim">昨天</span><span class="big">竞技<small>2560×1440</small></span></div>
+          <div class="tile"><span class="chip-game sys cut">SYS</span><b>网络修复</b><span class="dim">3 天前</span><span class="big mint">正常<small>无需处理</small></span></div>
+        </div>
+        <p class="section-title"><span class="idx">//</span>全部工具</p>
+        <div class="list">
+          <div class="row"><span class="chip-game cut">APEX</span><div class="grow"><div class="name">Apex</div><div class="desc">启动项、画面配置、语音包</div></div><span class="chev">›</span></div>
+          <div class="row"><span class="chip-game pubg cut">PUBG</span><div class="grow"><div class="name">PUBG</div><div class="desc">启动项与常用优化</div></div><span class="chev">›</span></div>
+          <div class="row"><span class="chip-game sys cut">SYS</span><div class="grow"><div class="name">修复工具</div><div class="desc">商店、Edge、OneDrive、网络、图标缓存</div></div><span class="chev">›</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <h2>2 · Apex 启动项</h2>
+  <p class="note">每行保留<b>名称 + 一行说明 + 开关</b>，说明过长时省略；鼠标停留约 0.3 秒弹出<b>详情卡</b>，显示完整说明、实际写入的参数和注意事项，信息不丢。行内不再堆参数码，全部参数同时汇总在底部的<b>命令预览</b>里，可一键复制。有取值的项（分辨率、帧率）把输入框和常用预设<b>放在同一行</b>，关闭开关时自动隐藏。<b>右键</b>任意一行打开完整说明面板（与现在的右键查看一致）。顶部三个功能用下划线页签，不再是一排图标。</p>
+  <div class="window" style="grid-template-columns: 1fr; height: 640px">
+    <section class="main">
+      <div class="topbar">
+        <div class="tabs"><a class="on" href="#">启动项</a><a href="#">画面配置</a><a href="#">游戏设置</a></div>
+        <div class="grow"></div>
+        <button class="btn sm">快速预设</button>
+        <button class="btn sm ghost">Steam · 未选择账户 ▾</button>
+      </div>
+      <div class="game-hero">
+        <span class="logo cut"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 3l9 18h-5l-4-8-4 8H3z"/></svg></span>
+        <div style="flex:1"><h3>Apex Legends</h3><small>Steam · 萌新玩家 · 2560×1440 · 165 Hz</small></div>
+        <div class="stat"><b>3<span> / 13</span></b><small>启动项已启用</small></div>
+      </div>
+      <div class="content">
+        <div class="toolrow">
+          <input class="field" placeholder="搜索启动项" />
+          <span class="seg"><span class="on">常用</span><span>全部</span></span>
+        </div>
+        <div class="group">
+          <p class="section-title"><span class="idx">01</span>画面与显示</p>
+          <div class="list">
+            <div class="opt"><div class="grow"><div class="t">强制 120 FOV</div><div class="d">视野更大，但可能会晕 3D</div></div><span class="info">i</span><span class="switch on"></span><div class="hovercard"><b>强制 120 FOV</b>视野更大，但可能会晕 3D<div class="k">写入参数</div><code>+cl_fovScale 1.7</code><div class="k">右键查看详细说明</div></div></div>
+            <div class="opt"><div class="grow"><div class="t">性能显示（FPS / 网络）</div><div class="d">使用游戏内性能显示开关，在右上角显示 FPS 和网络信息</div></div><span class="info">i</span><span class="switch"></span><div class="hovercard"><b>性能显示（FPS / 网络）</b>使用游戏内性能显示开关，在右上角显示 FPS 和网络信息<div class="k">写入参数</div><code>+net_netGraph2 1</code><div class="k">右键查看详细说明</div></div></div>
+            <div class="opt"><div class="grow"><div class="t">透明准星颜色<span class="tag-new">新</span></div><div class="d">将部分准星颜色设置为透明（但是有部分机瞄会完全消失，需要配合第三方准星工具）</div></div><span class="info">i</span><span class="switch"></span><div class="hovercard"><b>透明准星颜色</b>将部分准星颜色设置为透明（但是有部分机瞄会完全消失，需要配合第三方准星工具）<div class="k">写入参数</div><code>+reticle_color "2147483648-2147483648-2147483648"</code><div class="warn">部分机瞄会完全消失，建议配合第三方准星工具使用。</div><div class="k">右键查看详细说明</div></div></div>
+            <div class="opt"><div class="grow"><div class="t">强制分辨率</div><div class="d">强制以设置的分辨率（px）启动游戏</div></div><span class="info">i</span><div class="inline"><input class="field" value="1920">×<input class="field" value="1080"><span class="seg"><span class="on">1080p</span><span>1440p</span><span>4K</span></span></div><span class="switch on"></span><div class="hovercard"><b>强制分辨率</b>强制以设置的分辨率（px）启动游戏<div class="k">写入参数</div><code>-width 1920 -height 1080</code><div class="k">右键查看详细说明</div></div></div>
+          </div>
+        </div>
+        <div class="group">
+          <p class="section-title"><span class="idx">02</span>性能与帧率</p>
+          <div class="list">
+            <div class="opt"><div class="grow"><div class="t">帧率上限</div><div class="d">设置游戏内最高帧率</div></div><span class="info">i</span><div class="inline"><span class="seg"><span>不限制</span><span class="on">锁定</span></span><input class="field" value="165"><span class="seg"><span>144</span><span class="on">165</span><span>240</span></span></div><span class="switch on"></span><div class="hovercard"><b>帧率上限</b>设置游戏内最高帧率<div class="k">写入参数</div><code>+fps_max unlimited</code><div class="k">右键查看详细说明</div></div></div>
+            <div class="opt"><div class="grow"><div class="t">大厅帧率</div><div class="d">设置为 0 则不限制</div></div><span class="info">i</span><span class="switch"></span><div class="hovercard"><b>大厅帧率</b>设置为 0 则不限制<div class="k">写入参数</div><code>+lobby_max_fps 0</code><div class="k">右键查看详细说明</div></div></div>
+            <div class="opt"><div class="grow"><div class="t">高优先级</div><div class="d">强制游戏以高处理优先级启动</div></div><span class="info">i</span><span class="switch"></span><div class="hovercard"><b>高优先级</b>强制游戏以高处理优先级启动<div class="k">写入参数</div><code>-high</code><div class="k">右键查看详细说明</div></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="footer">
+        <div class="cmd"><span class="dim">命令</span><span class="mono">+cl_fovScale 1.7 -width 1920 -height 1080 +fps_max unlimited</span><button class="btn sm ghost">复制</button></div>
+        <button class="btn primary">应用</button>
+      </div>
+    </section>
+  </div>
+
+  <h2>3 · 快速预设</h2>
+  <p class="note">保留现有<b>全部设置</b>：目标账户、屏幕信息、<b>分辨率及比例</b>、画面设置、启动项、视频配置、游戏设置优化、键位优化。改的是排版：左右两栏、每组一个小标题、去掉卡片底色和数字徽章；说明文字仍在行内，<b>右键</b>任意一项查看详细说明；底部操作栏固定。</p>
+  <div class="qp">
+    <div class="qp-hd game-hero" style="padding:16px 20px">
+      <b style="font-size:16px">快速预设</b>
+      <div class="qp-meta">
+        <span class="dim">目标账户</span><button class="btn sm"><span class="avatar" style="width:18px;height:18px;font-size:10px">萌</span>&nbsp; Steam · 萌新玩家 ▾</button>
+        <span class="sep"></span>
+        <span class="dim">分辨率</span><span>2560 × 1440</span>
+        <span class="dim">比例</span><span>16:9</span>
+        <span class="dim">最高刷新率</span><span>165 Hz</span>
+      </div>
+    </div>
+    <div class="qp-body">
+      <div class="qp-col">
+        <section>
+          <div class="qp-sec"><div class="check" data-tip="1"><span class="box on"></span><div class="grow"><span class="idx">01</span>分辨率及比例设置</div></div></div>
+          <div class="qp-indent">
+            <div class="qp-line"><span class="lbl2">比例预设</span><span class="seg"><span class="on">锁定宽度</span><span>锁定高度</span></span></div>
+            <div class="seg wrap"><span>1:1</span><span>4:3</span><span>5:4</span><span>3:2</span><span>16:10</span><span class="on">16:9</span><span>21:9</span><span>32:9</span></div>
+            <div class="qp-line dim">游戏分辨率<span style="color:var(--text)">2560 × 1440</span>（预设表）</div>
+          </div>
+        </section>
+        <section>
+          <h4><span class="idx">02</span>启动项</h4>
+          <div class="check" data-tip="1"><span class="box on"></span><div class="grow">锁帧<div class="sub">大厅 FPS 与游戏一致 · 上限 165 FPS</div></div><input class="field" style="width:72px;height:28px;text-align:center" value="165"></div>
+          <div class="check" data-tip="1"><span class="box on"></span><div class="grow">强制 120 FOV<div class="sub">视野更大，但可能会晕 3D</div></div></div>
+          <div class="check" data-tip="1"><span class="box on"></span><div class="grow">性能显示（FPS / 网络）<div class="sub">在右上角显示 FPS 和网络信息</div></div></div>
+          <div class="check" data-tip="1"><span class="box on"></span><div class="grow">显示速度坐标信息<div class="sub">在左上角显示位置 / 速度</div></div></div>
+          <div class="check" data-tip="1"><span class="box on"></span><div class="grow">跳过开场动画<div class="sub">节省约 5 秒加载时间</div></div></div>
+          <div class="check" data-tip="1"><span class="box on"></span><div class="grow">红光击倒效果<div class="sub">击倒敌人时会闪一下红光</div></div></div>
+          <div class="check" data-tip="1"><span class="box"></span><div class="grow">精简准星<div class="sub">透明机瞄准星，需配合屏幕准星</div></div></div>
+        </section>
+      </div>
+      <div class="qp-col">
+        <section>
+          <div class="qp-sec"><div class="check" data-tip="1"><span class="box on"></span><div class="grow"><span class="idx">03</span>画面设置</div></div></div>
+          <div class="qp-indent">
+            <div class="seg" style="display:flex"><span class="on" style="flex:1">竞技</span><span style="flex:1">低</span><span style="flex:1">中</span><span style="flex:1">高</span><span style="flex:1">非常高</span><span style="flex:1">超高</span></div>
+            <div class="qp-line dim">模型细节高、纹理超糊，适合竞技</div>
+          </div>
+        </section>
+        <section><h4><span class="idx">04</span>视频配置</h4><div class="grid2"><div class="check" data-tip="1"><span class="box on"></span><div class="grow">禁用垂直同步</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">开启抗锯齿</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">低地图装饰物</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">禁用阳光阴影</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">禁用冲撞痕迹</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">禁用体积光</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">禁用点光源</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">禁用环境光遮蔽</div></div><div class="check" data-tip="1"><span class="box"></span><div class="grow">缩小淡出距离</div></div></div></section>
+        <section><h4><span class="idx">05</span>游戏设置优化</h4><div class="grid2"><div class="check" data-tip="1"><span class="box on"></span><div class="grow">受伤不关闭死亡之箱</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">开启始终疾跑</div></div><div class="check" data-tip="1"><span class="box"></span><div class="grow">开启自动奔跑</div></div><div class="check" data-tip="1"><span class="box"></span><div class="grow">开启小地图旋转</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">禁用字幕</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">禁用视野技能缩放</div></div><div class="check" data-tip="1"><span class="box on"></span><div class="grow">奔跑视角抖动最低</div></div></div></section>
+        <section>
+          <h4><span class="idx">06</span>键位优化</h4>
+          <div class="check" data-tip="1"><span class="box"></span><div class="grow">鼠标灵敏度<div class="sub">范围 0.2–20，勾选后写入 settings.cfg，未勾选不修改</div></div><input class="field" style="width:72px;height:28px;text-align:center" value="1.60"></div>
+          <div class="check" data-tip="1"><span class="box"></span><div class="grow">按住瞄准 → 鼠标右键</div></div>
+          <div class="check" data-tip="1"><span class="box"></span><div class="grow">前进 → 滚轮向上</div></div>
+          <div class="check" data-tip="1"><span class="box"></span><div class="grow">跳跃 → 滚轮向下</div></div>
+          <p class="dim" style="margin:6px 0 0;font-size:12px">应用时会自动替换这些按键原有的可编辑绑定，包括默认的鼠标右键瞄准和滚轮切换武器。</p>
+        </section>
+      </div>
+    </div>
+    <div class="qp-ft"><button class="btn sm ghost">一键全选</button><span class="grow dim">将修改 <b class="display" style="color:var(--text);font-size:15px">24</b> 项 · <span class="undo-note">可在配置历史中撤销</span></span><button class="btn ghost">取消</button><button class="btn primary">应用</button></div>
+  </div>
+
+  <h2>4 · 设置</h2>
+  <p class="note">设置页改成分组列表：左边文字，右边控件，一行一件事。分组之间只用标题和留白隔开。</p>
+  <div class="window" style="grid-template-columns: 1fr; height: auto">
+    <section class="main">
+      <div class="topbar"><h3>设置</h3></div>
+      <div class="content settings">
+        <p class="section-title"><span class="idx">01</span>账户</p>
+        <div class="list">
+          <div class="row"><span class="avatar">萌</span><div class="grow"><div class="name">未登录</div><div class="desc">登录后可同步在线预设</div></div><button class="btn sm">登录</button></div>
+        </div>
+        <p class="section-title"><span class="idx">02</span>外观</p>
+        <div class="list">
+          <div class="row"><div class="grow name">主题</div><span class="seg"><span>浅色</span><span class="on">深色</span><span>跟随系统</span></span></div>
+          <div class="row"><div class="grow name">语言</div><span class="seg"><span class="on">简体中文</span><span>English</span></span></div>
+        </div>
+        <p class="section-title"><span class="idx">03</span>通用</p>
+        <div class="list">
+          <div class="row"><div class="grow"><div class="name">开机启动</div></div><span class="switch"></span></div>
+          <div class="row"><div class="grow"><div class="name">关闭时最小化到托盘</div></div><span class="switch on"></span></div>
+          <div class="row"><div class="grow"><div class="name">自动检查更新</div><div class="desc">从 GitHub / Gitee 下载</div></div><span class="switch on"></span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+<div class="scrim" id="scrim"><div class="tipdlg">
+  <div class="hd"><b id="tipTitle"></b><button class="btn sm ghost" id="tipClose">关闭</button></div>
+  <div class="bd"><div id="tipDesc"></div>
+    <dl><dt>写入参数</dt><dd><code id="tipParam"></code></dd><dt>写入位置</dt><dd id="tipWhere"></dd><dt>恢复方式</dt><dd>取消勾选后应用，或在配置历史中撤销</dd></dl>
+  </div>
+  <div class="ft"><button class="btn primary" id="tipOk">知道了</button></div>
+</div></div>
+<script>
+const scrim = document.getElementById('scrim');
+const closeTip = () => scrim.classList.remove('show');
+['tipClose', 'tipOk'].forEach(id => document.getElementById(id).onclick = closeTip);
+scrim.addEventListener('click', e => { if (e.target === scrim) closeTip(); });
+document.querySelectorAll('.opt, [data-tip]').forEach(row => row.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const card = row.querySelector('.hovercard');
+  const name = card ? card.querySelector('b').textContent : row.querySelector('.grow').firstChild.textContent.trim();
+  const desc = card ? card.childNodes[1].textContent : (row.querySelector('.sub')?.textContent || '');
+  document.getElementById('tipTitle').textContent = name;
+  document.getElementById('tipDesc').textContent = desc;
+  document.getElementById('tipParam').textContent = card ? card.querySelector('code').textContent : '—';
+  document.getElementById('tipWhere').textContent = card ? 'Steam / EA 启动选项' : 'videoconfig.txt / settings.cfg';
+  scrim.classList.add('show');
+}));
+document.querySelectorAll('.opt .switch').forEach(sw => sw.addEventListener('click', () => sw.closest('.opt').classList.toggle('off', !sw.classList.contains('on'))));
+document.getElementById('theme').addEventListener('click', () => {
+  const r = document.documentElement;
+  r.classList.toggle('dark');
+  r.classList.toggle('light');
+});
+document.querySelectorAll('.switch, .box').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); el.classList.toggle('on'); }));
+document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+  if (e.target.tagName !== 'SPAN' || e.target === seg) return;
+  seg.querySelectorAll('span').forEach(s => s.classList.remove('on'));
+  e.target.classList.add('on');
+}));
+</script>
+</body>
+</html>

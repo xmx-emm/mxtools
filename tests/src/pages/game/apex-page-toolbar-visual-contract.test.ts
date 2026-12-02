@@ -48,9 +48,40 @@ describe('Apex page toolbar visual contract', () => {
     expect(switcherStart).toBeGreaterThan(utilityStart);
     expect(utilitySource).toContain('@click="open_launch_repair"');
     expect(utilitySource).toContain('@click="open_quick_preset"');
-    expect(utilitySource).toContain('v-if="settings_store.betaFeaturesEnabled"');
+    expect(utilitySource).not.toContain('betaFeaturesEnabled');
     expect(utilitySource).toContain('@click="open_config_export"');
     expect(utilitySource).toContain('@click="open_config_import"');
+  });
+
+  it('orders utility actions quick preset, online presets, import, export, repair', () => {
+    const utilityStart = source.indexOf('class="apex-toolbar-utility-actions"');
+    const utilitySource = source.slice(utilityStart, source.indexOf('class="apex-page-switcher"'));
+    const order = ['open_quick_preset', 'open_online_presets', 'open_config_import', 'open_config_export', 'open_launch_repair']
+      .map(action => utilitySource.indexOf(action));
+    expect(order.every(index => index > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(utilitySource).toContain('icon="mdi-tray-arrow-down"');
+    expect(utilitySource).toContain('icon="mdi-tray-arrow-up"');
+  });
+
+  it('animates the quick preset bolt but respects reduced motion', () => {
+    expect(source).toContain('class="apex-preset-btn apex-quick-preset-btn"');
+    expect(source).toMatch(/@keyframes apex-bolt-flicker/);
+    expect(source).toMatch(/@keyframes apex-bolt-arc/);
+    expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.apex-bolt-icon,\s*\.apex-bolt-arc,/);
+  });
+
+  it('keeps the bolt discharging continuously instead of a rare periodic flash', () => {
+    const arcKeyframes = source.slice(source.indexOf('@keyframes apex-bolt-arc'));
+    expect(arcKeyframes).not.toMatch(/0%, 79%/);
+    expect(source).toMatch(/\.apex-bolt-arc\s*\{[^}]*animation: apex-bolt-arc 1\.2s linear infinite/);
+  });
+
+  it('animates the online presets cloud with a reduced-motion fallback', () => {
+    expect(source).toContain('class="apex-preset-btn apex-cloud-preset-btn"');
+    expect(source).toMatch(/@keyframes apex-cloud-float/);
+    expect(source).toMatch(/@keyframes apex-cloud-sync/);
+    expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.apex-cloud-icon,\s*\.apex-cloud-dot\s*\{\s*animation: none;/);
   });
 
   it('uses a restrained danger hint for every reset action', () => {

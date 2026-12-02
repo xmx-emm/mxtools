@@ -123,7 +123,6 @@ export const pubgMessages = {
       render: 'Rendering & quality',
     },
     ui: {
-      validationNotice: 'Launch-option behavior still needs in-game verification: a parameter string or engine description does not prove current PUBG support or an FPS gain. Skip intro renames a folder and is independent of launch arguments.',
       rightClickTip: 'Right-click for details',
       maxMemLabel: 'Max memory',
       refreshLabel: 'Refresh rate',

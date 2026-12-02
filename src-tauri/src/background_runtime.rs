@@ -445,6 +445,7 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> IpcResult<MainWindowDisp
         })
         .build()
         .map_err(main_window_error)?;
+    crate::window_corners::apply_rounded_corners(&window);
     focus_main_window(&window)?;
     Ok(MainWindowDisposition::Created)
 }

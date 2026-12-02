@@ -149,9 +149,6 @@ const maxMemDisplayProxy = computed({
     class="rounded-0 pubg-options-list h-100 min-height-0"
     style="overflow-y: auto"
   >
-    <p class="text-caption text-medium-emphasis px-4 py-2" role="note">
-      {{ t('pubgLaunchOptions.ui.validationNotice') }}
-    </p>
     <template v-for="raw in PubgLaunchOptionsConfig" :key="typeof raw === 'string' ? raw : raw.name">
       <template v-if="isSteamLaunchOptionsImpl(raw)">
         <v-list-item
@@ -315,7 +312,7 @@ const maxMemDisplayProxy = computed({
             <p v-else>{{ raw?.description ? translatePubgLaunchOptionText(raw.description) : '' }}</p>
           </template>
 
-          <template #prepend="{ isSelected, select }">
+          <template v-if="raw.identifier === 'skip_intro'" #prepend>
             <v-list-item-action start class="pubg-prepend-action">
               <template v-if="raw.identifier === 'skip_intro'">
                 <v-progress-circular
@@ -342,9 +339,20 @@ const maxMemDisplayProxy = computed({
                 </v-btn>
               </template>
 
-              <template v-else>
-                <v-checkbox-btn :model-value="isSelected" @update:model-value="select" />
-              </template>
+            </v-list-item-action>
+          </template>
+
+          <template v-if="raw.identifier !== 'skip_intro'" #append="{ isSelected, select }">
+            <v-list-item-action end class="pubg-option-switch" @click.stop="" @mousedown.stop="">
+              <v-switch
+                :model-value="isSelected"
+                color="primary"
+                density="compact"
+                inset
+                hide-details
+                :aria-label="translatePubgLaunchOptionText(raw.name)"
+                @update:model-value="(v: boolean | null) => select(!!v)"
+              />
             </v-list-item-action>
           </template>
         </v-list-item>
@@ -379,16 +387,26 @@ const maxMemDisplayProxy = computed({
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 
+/* 右侧参数预览：与 Apex 启动项一致的等宽小标签。 */
 .parameter_info {
-  color: #757575;
-  font-size: 14px;
-  max-width: 42%;
-  margin: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 0 0 12px;
+  padding: 1px 8px;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
+  border-radius: 4px;
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 18px;
 }
 
-.parameter_info_active {
+.parameter_info_active,
+.pubg-options-list :deep(.v-list-item--active) .parameter_info {
+  border-color: rgba(var(--v-theme-primary), 0.35);
+  background: rgba(var(--v-theme-primary), 0.08);
   color: rgb(var(--v-theme-primary));
-  font-weight: 500;
 }
 
 .input_inline_label {
@@ -463,6 +481,14 @@ const maxMemDisplayProxy = computed({
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.pubg-option-switch {
+  margin-inline-start: 8px;
+}
+
+.pubg-option-switch :deep(.v-switch .v-selection-control) {
+  min-height: 28px;
 }
 
 .launch-option-expand-body {

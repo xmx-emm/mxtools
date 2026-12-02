@@ -170,6 +170,7 @@ const ApexGameSettings: ApexGameSettingDefinition[] = [
         key: 'mouse_use_per_scope_sensitivity_scalars',
         value: '0',
       },
+      parent: 'perScopeMouse',
     },
   )),
 
@@ -201,6 +202,7 @@ const ApexGameSettings: ApexGameSettingDefinition[] = [
         ['4', 'veryHigh'], ['5', 'superHigh'], ['6', 'ultraHigh'], ['7', 'extreme'],
       ),
       disabledWhen: {file: 'profile', key: 'gamepad_use_per_scope_ads_settings', value: '0'},
+      parent: 'perScopeControllerAds',
     },
   )),
   field('controllerButtonLayout', 'profile', 'gamepad_button_layout', 'controller', 'enum', {
@@ -252,17 +254,17 @@ const ApexGameSettings: ApexGameSettingDefinition[] = [
   }),
   bool('alcEnabled', 'profile', 'gamepad_custom_enabled', 'controller'),
   field('alcDeadzone', 'profile', 'gamepad_custom_deadzone_in', 'controller', 'number', {
-    min: 0, max: 0.5, step: 0.01, disabledWhen: alcDisabled,
+    min: 0, max: 0.5, step: 0.01, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcOuterThreshold', 'profile', 'gamepad_custom_deadzone_out', 'controller', 'number', {
-    min: 0.01, max: 0.3, step: 0.01, disabledWhen: alcDisabled,
+    min: 0.01, max: 0.3, step: 0.01, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcResponseCurve', 'profile', 'gamepad_custom_curve', 'controller', 'number', {
-    min: 0, max: 30, step: 1, disabledWhen: alcDisabled,
+    min: 0, max: 30, step: 1, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcPerOpticEnabled', 'profile', 'gamepad_use_per_scope_sensitivity_scalars', 'controller', 'toggle', {
     options: boolOptions,
-    disabledWhen: alcDisabled,
+    disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   ...Array.from({length: 8}, (_, index) => field(
     `alcScope${index}`,
@@ -270,51 +272,52 @@ const ApexGameSettings: ApexGameSettingDefinition[] = [
     `gamepad_ads_advanced_sensitivity_scalar_${index}`,
     'controller',
     'number',
-    {min: 0.2, max: 10, step: 0.01, disabledWhen: alcPerOpticDisabled},
+    {min: 0.2, max: 10, step: 0.01, disabledWhen: alcPerOpticDisabled, parent: 'alcPerOpticEnabled'},
   )),
   field('alcHipYaw', 'profile', 'gamepad_custom_hip_yaw', 'controller', 'number', {
-    min: 0, max: 500, step: 1, disabledWhen: alcDisabled,
+    min: 0, max: 500, step: 1, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcHipPitch', 'profile', 'gamepad_custom_hip_pitch', 'controller', 'number', {
-    min: 0, max: 500, step: 1, disabledWhen: alcDisabled,
+    min: 0, max: 500, step: 1, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcHipExtraYaw', 'profile', 'gamepad_custom_hip_turn_yaw', 'controller', 'number', {
-    min: 0, max: 250, step: 1, disabledWhen: alcDisabled,
+    min: 0, max: 250, step: 1, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcHipExtraPitch', 'profile', 'gamepad_custom_hip_turn_pitch', 'controller', 'number', {
-    min: 0, max: 250, step: 1, disabledWhen: alcDisabled,
+    min: 0, max: 250, step: 1, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcHipRampTime', 'profile', 'gamepad_custom_hip_turn_time', 'controller', 'number', {
-    min: 0, max: 1, step: 0.01, disabledWhen: alcDisabled,
+    min: 0, max: 1, step: 0.01, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcHipRampDelay', 'profile', 'gamepad_custom_hip_turn_delay', 'controller', 'number', {
-    min: 0, max: 1, step: 0.01, disabledWhen: alcDisabled,
+    min: 0, max: 1, step: 0.01, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcAdsYaw', 'profile', 'gamepad_custom_ads_yaw', 'controller', 'number', {
-    min: 0, max: 500, step: 1, disabledWhen: alcDisabled,
+    min: 0, max: 500, step: 1, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcAdsPitch', 'profile', 'gamepad_custom_ads_pitch', 'controller', 'number', {
-    min: 0, max: 500, step: 1, disabledWhen: alcDisabled,
+    min: 0, max: 500, step: 1, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcAdsExtraYaw', 'profile', 'gamepad_custom_ads_turn_yaw', 'controller', 'number', {
-    min: 0, max: 250, step: 1, disabledWhen: alcDisabled,
+    min: 0, max: 250, step: 1, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcAdsExtraPitch', 'profile', 'gamepad_custom_ads_turn_pitch', 'controller', 'number', {
-    min: 0, max: 250, step: 1, disabledWhen: alcDisabled,
+    min: 0, max: 250, step: 1, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcAdsRampTime', 'profile', 'gamepad_custom_ads_turn_time', 'controller', 'number', {
-    min: 0, max: 1, step: 0.01, disabledWhen: alcDisabled,
+    min: 0, max: 1, step: 0.01, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcAdsRampDelay', 'profile', 'gamepad_custom_ads_turn_delay', 'controller', 'number', {
-    min: 0, max: 1, step: 0.01, disabledWhen: alcDisabled,
+    min: 0, max: 1, step: 0.01, disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcTargetCompensation', 'profile', 'gamepad_custom_assist_on', 'controller', 'toggle', {
     options: boolOptions,
-    disabledWhen: alcDisabled,
+    disabledWhen: alcDisabled, parent: 'alcEnabled',
   }),
   field('alcMeleeTargetCompensation', 'profile', 'gamepad_aim_assist_melee', 'controller', 'toggle', {
     options: boolOptions,
     disabledWhen: [alcDisabled, profileDependency('gamepad_custom_assist_on', '0')],
+    parent: 'alcTargetCompensation',
   }),
   field('audioOutputConfiguration', 'settings', 'miles_channels', 'audio', 'enum', {
     options: describedOptions('audioOutputConfiguration', ['0', 'deviceDefault'], ['1', 'mono'], ['2', 'stereo']),

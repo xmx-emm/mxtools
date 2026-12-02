@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import {useRoute, useRouter} from 'vue-router';
 import {toolCategoryContainingPath, tools} from '../router.ts';
-import appIconUrl from '../../src-tauri/icons/128x128.png';
 import {includesRoute} from '../utils/router.ts';
 import {computed, nextTick, onMounted, ref, watch, type CSSProperties} from 'vue';
 import {useI18n} from 'vue-i18n';
 import AppVersion from '@/components/utils/AppVersion.vue';
 import NavPanelResizeHandle from '@/components/navigation/NavPanelResizeHandle.vue';
 import {useSettingsStore} from '@/stores/settings.ts';
+import {useOnlineAccount} from '@/composables/useOnlineAccount.ts';
 import {useDownloadsStore} from '@/stores/downloads.ts';
 import DownloadQueuePopover from '@/components/downloads/DownloadQueuePopover.vue';
 import DownloadNavIndicator from '@/components/downloads/DownloadNavIndicator.vue';
+import FeedbackErrorDialog from '@/components/settings/FeedbackErrorDialog.vue';
 import {
   isNavPanelCollapsed,
   NAV_MIN_WIDTH,
@@ -47,7 +48,23 @@ const activeTool = computed(() => {
 const showSecondary = computed(
   () => activeTool.value != null && activeTool.value.children.length !== 0,
 );
-const onDashboard = computed(() => route.path === '/dashboard');
+const {accountState, account, avatarSrc, avatarInitial, startLogin} = useOnlineAccount();
+const signedIn = computed(() => accountState.value === 'loggedIn' && account.value != null);
+const accountTitle = computed(() => signedIn.value
+  ? account.value!.displayName || account.value!.email || t('settings.onlineAccount')
+  : t('settings.onlineAccountLogin'));
+const accountSubtitle = computed(() => signedIn.value
+  ? (account.value!.displayName && account.value!.email ? account.value!.email : t('settings.onlineAccount'))
+  : t('settings.onlineAccount'));
+const accountTooltip = computed(() => signedIn.value
+  ? `${accountTitle.value} · ${t('settings.onlineAccount')}`
+  : t('nav.accountLoginHint'));
+
+/** 侧栏顶部是账号入口：未登录时直接发起设备登录，已登录时打开设置里的账号区。 */
+function onAccountEntry() {
+  if (signedIn.value) void router.push('/settings');
+  else void startLogin();
+}
 
 const primaryMaxWidth = ref(NAV_PRIMARY_MAX);
 const secondaryMaxWidth = ref(NAV_SECONDARY_MAX);
@@ -201,7 +218,7 @@ onMounted(() => {
       <div class="nav-panel__scroll">
         <v-list density="compact" nav class="nav-list">
           <v-tooltip
-            :text="$t('dashboard.title')"
+            :text="accountTooltip"
             location="end"
             :disabled="primaryLabelsVisible"
             open-delay="300"
@@ -209,17 +226,18 @@ onMounted(() => {
             <template #activator="{ props: tipProps }">
               <v-list-item
                 v-bind="tipProps"
-                :title="$t('about.appName')"
-                :subtitle="$t('nav.toolCenter')"
-                :active="onDashboard"
-                active-class="nav-brand-item-active"
-                @click="router.push('/dashboard')"
+                :title="accountTitle"
+                :subtitle="accountSubtitle"
+                :aria-label="accountTooltip"
+                @click="onAccountEntry"
                 rounded="lg"
-                class="mb-1 nav-brand-item"
+                class="mb-1 nav-brand-item nav-account-item"
               >
                 <template #prepend>
-                  <span class="nav-brand-mark">
-                    <img :src="appIconUrl" alt="" draggable="false"/>
+                  <span :class="['nav-brand-mark', {'nav-brand-mark--signed-out': !signedIn, 'nav-brand-mark--avatar': signedIn && avatarSrc}]">
+                    <img v-if="signedIn && avatarSrc" :src="avatarSrc" alt="" draggable="false"/>
+                    <span v-else-if="signedIn" class="nav-account-initial">{{ avatarInitial }}</span>
+                    <v-icon v-else icon="mdi-account-outline" size="22"/>
                   </span>
                 </template>
               </v-list-item>
@@ -256,6 +274,18 @@ onMounted(() => {
       <div class="nav-panel__append">
         <v-list density="compact" nav class="nav-list">
           <AppVersion class="nav-version"/>
+          <FeedbackErrorDialog>
+            <template #activator="{props: dialogProps}">
+              <v-tooltip :text="t('settings.feedbackError')" location="end" :disabled="primaryLabelsVisible" open-delay="300">
+                <template #activator="{props: tipProps}">
+                  <v-list-item v-bind="{...tipProps, ...dialogProps}"
+                    prepend-icon="mdi-bug-outline"
+                    :title="t('settings.feedbackError')" :aria-label="t('settings.feedbackError')" aria-haspopup="dialog"
+                    rounded="lg" class="mb-1 nav-tool-item" active-class="nav-tool-item-active" density="compact"/>
+                </template>
+              </v-tooltip>
+            </template>
+          </FeedbackErrorDialog>
           <v-menu v-model="downloadPopoverOpen" location="end bottom" :offset="12"
             :close-on-content-click="false" :width="420" :max-width="'calc(100vw - 32px)'">
             <template #activator="{props: menuProps}">
@@ -479,12 +509,9 @@ onMounted(() => {
   align-self: stretch;
   height: 100%;
   min-height: 0;
-  background:
-    linear-gradient(180deg, rgba(var(--v-theme-primary), 0.025), transparent 180px),
-    rgb(var(--v-theme-surface));
+  background: rgb(var(--v-theme-surface));
   overflow: hidden;
   border-right: 1px solid var(--app-border);
-  box-shadow: inset -1px 0 rgba(var(--v-theme-on-surface), 0.025);
   will-change: width;
   transition: width var(--app-motion-slow) var(--app-ease-standard);
 }
@@ -494,9 +521,7 @@ onMounted(() => {
 }
 
 .nav-panel--secondary {
-  background:
-    linear-gradient(180deg, rgba(var(--v-theme-primary), 0.035), transparent 32%),
-    rgba(var(--v-theme-background), 0.94);
+  background: rgb(var(--v-theme-background));
 }
 
 .nav-panel--secondary > .nav-panel__scroll {
@@ -590,32 +615,44 @@ onMounted(() => {
   border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
   border-radius: 8px;
   background: rgba(var(--v-theme-on-surface), 0.045);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   transition:
     border-color var(--app-motion-fast) var(--app-ease-standard),
     box-shadow var(--app-motion-fast) var(--app-ease-standard),
     transform var(--app-motion-fast) var(--app-ease-emphasized);
 }
 
-.nav-brand-item-active {
+.nav-brand-mark--signed-out {
+  border-style: dashed;
+  border-color: rgba(var(--v-theme-primary), 0.45);
+  background: rgba(var(--v-theme-primary), 0.07);
   color: rgb(var(--v-theme-primary));
 }
 
-.nav-brand-item-active :deep(.v-list-item__overlay) {
-  opacity: 0 !important;
+/* 已登录且有头像时只显示头像本身，不再套边框和底色。 */
+.nav-brand-mark--avatar,
+.nav-brand-item:hover .nav-brand-mark--avatar {
+  border: 0;
+  background: transparent;
 }
 
-.nav-brand-item-active .nav-brand-mark {
-  border-color: rgba(var(--v-theme-primary), 0.2);
-  background: linear-gradient(145deg, rgba(var(--v-theme-primary), 0.16), rgba(var(--v-theme-primary), 0.055));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+.nav-brand-mark--avatar img {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+}
+
+.nav-account-initial {
+  color: rgb(var(--v-theme-primary));
+  font-size: 15px;
+  font-weight: 680;
 }
 
 .nav-brand-mark img {
   display: block;
   width: 32px;
   height: 32px;
-  object-fit: contain;
+  border-radius: 6px;
+  object-fit: cover;
   user-select: none;
 }
 
@@ -651,10 +688,8 @@ onMounted(() => {
 }
 
 .nav-tool-item-active {
-  background:
-    linear-gradient(90deg, rgba(var(--v-theme-primary), 0.14), rgba(var(--v-theme-primary), 0.055)) !important;
+  background: rgba(var(--v-theme-primary), 0.1) !important;
   color: rgb(var(--v-theme-primary));
-  box-shadow: inset 0 1px 0 rgba(var(--v-theme-primary), 0.08), inset 0 -1px 0 rgba(var(--v-theme-primary), 0.05);
 }
 
 .nav-tool-item-active :deep(.v-list-item__overlay) {
@@ -675,8 +710,7 @@ onMounted(() => {
 }
 
 .nav-tool-item-active :deep(.v-icon) {
-  filter: drop-shadow(0 0 4px rgba(var(--v-theme-primary), 0.24));
-  transform: scale(1.04);
+  color: rgb(var(--v-theme-primary));
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -687,8 +721,6 @@ onMounted(() => {
 
   .nav-brand-item:hover .nav-brand-mark {
     border-color: rgba(var(--v-theme-primary), 0.42);
-    box-shadow: 0 4px 12px rgba(var(--v-theme-primary), 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-    transform: scale(1.02);
   }
 }
 

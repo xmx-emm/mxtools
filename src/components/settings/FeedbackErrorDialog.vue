@@ -91,9 +91,11 @@ async function openGitHubIssue() {
 <template>
   <v-dialog v-model="dialog" max-width="500" persistent>
     <template v-slot:activator="{ props }">
-      <v-btn color="warning" variant="tonal" rounded="lg" v-bind="props">
-        {{ t('settings.feedbackError') }}
-      </v-btn>
+      <slot name="activator" :props="props">
+        <v-btn color="warning" variant="tonal" rounded="lg" v-bind="props">
+          {{ t('settings.feedbackError') }}
+        </v-btn>
+      </slot>
     </template>
     <v-card>
       <v-card-title>{{ t('settings.feedbackError') }}</v-card-title>

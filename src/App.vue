@@ -2,6 +2,7 @@
 import {useUiStyleStore} from '@/stores/style.ts';
 import {defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import {useStateStore} from '@/stores/state.ts';
+import {getCurrentWindow} from '@tauri-apps/api/window';
 import {useSettingsStore} from '@/stores/settings.ts';
 import {appConfirmationState} from '@/utils/app_confirmation.ts';
 
@@ -27,6 +28,18 @@ let stopSystemThemeListener: (() => void) | undefined;
 
 const SPLASH_MIN_MS = 600;
 
+// Secondary windows are created hidden (see utils/windows.ts) so the empty
+// WebView never flashes; show them once the app shell has painted.
+function revealSecondaryWindow() {
+  const current = getCurrentWindow();
+  if (current.label === 'main') return;
+  requestAnimationFrame(() => {
+    void current.show()
+      .then(() => current.setFocus())
+      .catch(() => undefined);
+  });
+}
+
 function dismissSplash() {
   const el = document.getElementById('splash');
   if (!el) return;
@@ -49,6 +62,7 @@ onMounted(() => {
       console.warn('update state failed', error);
     });
   }
+  if (isTauriRuntime) revealSecondaryWindow();
   nextTick(() => {
     const elapsed = Date.now() - (window.__splashStart ?? 0);
     const remaining = Math.max(0, SPLASH_MIN_MS - elapsed);

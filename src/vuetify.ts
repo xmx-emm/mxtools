@@ -1,20 +1,21 @@
 import {h} from 'vue';
 import {createVuetify} from 'vuetify';
 import {aliases, mdi} from 'vuetify/iconsets/mdi-svg';
+import {en, zhHans} from 'vuetify/locale';
 import {resolveMdiIcon} from '@/icons/mdi-icons.ts';
 import type {AccentTheme} from '@/themes.ts';
 import {DEFAULT_ACCENT, deriveThemeColors, findAccent} from '@/themes.ts';
 
 const defaultAccent = findAccent(DEFAULT_ACCENT);
 
-/** 浅色主题：参考 Edge / Fluent 的柔和灰白，避免纯白刺眼 */
+/** 浅色主题：冷灰底，面板只比底色亮一级，避免大面积纯白刺眼 */
 const mxLight = {
   dark: false,
   colors: {
-    background: '#f4f6f8',
-    surface: '#ffffff',
-    'surface-bright': '#ffffff',
-    'surface-variant': '#e9eef2',
+    background: '#eceff2',
+    surface: '#f6f7f9',
+    'surface-bright': '#fafbfc',
+    'surface-variant': '#e6eaee',
     'on-surface': '#20262d',
     'on-surface-variant': '#5b6570',
     outline: 'rgba(31,42,53,0.18)',
@@ -52,6 +53,11 @@ const mxDark = {
 };
 
 const vuetify = createVuetify({
+  locale: {
+    locale: 'zhHans',
+    fallback: 'en',
+    messages: {zhHans, en},
+  },
   theme: {
     defaultTheme: 'light',
     themes: {
@@ -111,6 +117,11 @@ export function applyAccentTheme(accentId: string) {
   const dk = vuetify.theme.themes.value.dark;
   Object.assign(lt.colors, deriveThemeColors(accent.light.primary, false));
   Object.assign(dk.colors, deriveThemeColors(accent.dark.primary, true));
+}
+
+/** Vuetify 内置文案（空表格、分页等）跟随应用语言。 */
+export function applyVuetifyLocale(locale: 'zh-CN' | 'en-US') {
+  vuetify.locale.current.value = locale === 'zh-CN' ? 'zhHans' : 'en';
 }
 
 export default vuetify;

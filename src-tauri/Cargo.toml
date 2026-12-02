@@ -18,19 +18,21 @@ tauri-build = { version = "2.5", features = [] }
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
-tauri = { version = "2.11", features = ["default", "tray-icon"] }
-tauri-plugin-opener = "2.5.3"
+tauri = { version = "2.12", features = ["default", "tray-icon"] }
+tauri-plugin-opener = "2.7"
 tauri-plugin-updater = { version = "=2.10.1", default-features = false, features = ["native-tls"] }
-tauri-plugin-dialog = "2.7.0"
-tauri-plugin-global-shortcut = "2.3.1"
-tauri-plugin-clipboard-manager = "2.3.2"
+tauri-plugin-dialog = "2.8"
+tauri-plugin-global-shortcut = "2.4"
+tauri-plugin-clipboard-manager = "2.5"
 tauri-plugin-pinia = "4.1.1"
 tauri-plugin-autostart = "2"
-tauri-plugin-single-instance = "=2.3.5"
+tauri-plugin-single-instance = { version = "=2.3.5", features = ["deep-link"] }
+tauri-plugin-deep-link = "2.4.4"
 
 # 体积优化：仅启用 system 特性（CPU/内存/进程）；默认的 component(WMI)/disk/network/user 未使用。
-# 版本钉在 0.37（windows 0.61）：0.38 依赖 windows 0.62，会与 tauri 生态的 0.61 重复编译两套 windows-core
-sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
+# windows crate 版本需与 tauri 生态（tauri 2.12 → windows 0.62）一致，否则会重复编译两套 windows-core；
+# sysinfo 停在 0.38（windows 0.62）：0.40 起 System::new() 返回 Result，需要单独迁移
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 serde_json = "1.0.149"
 quick-xml = "=0.38.4"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -56,7 +58,7 @@ tar = "0.4"
 auto-launch = "=0.5.0"
 winreg = "0.56.0"
 winapi = { version = "0.3", features = ["ntdef", "consoleapi", "devpkey", "devpropdef", "errhandlingapi", "fileapi", "handleapi", "hidclass", "hidpi", "hidsdi", "lmaccess", "lmapibuf", "lmcons", "lmshare", "minwinbase", "namedpipeapi", "processenv", "processthreadsapi", "sddl", "setupapi", "shellapi", "synchapi", "sysinfoapi", "winbase", "wincred", "winnetwk", "winuser", "wincon", "wingdi", "winnt"] }
-windows = { version = "0.61", features = [
+windows = { version = "0.62", features = [
   "Media_Ocr",
   "Graphics_Imaging",
   "Storage_Streams",
@@ -70,10 +72,12 @@ windows = { version = "0.61", features = [
   "Win32_System_Ole",
   "Win32_System_Variant",
   "Win32_UI_Shell",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
 ] }
 
 [dev-dependencies]
-tauri = { version = "2.11", features = ["test"] }
+tauri = { version = "2.12", features = ["test"] }
 
 [profile.release]
 codegen-units = 1

@@ -74,12 +74,15 @@ import type {
 import type {InstalledGameScanReport} from '@/types/game_scan.ts';
 import type {
   OnlineAccount,
-  OnlineDeviceLoginPoll,
-  OnlineDeviceLoginStart,
   OnlinePresetComment,
   OnlinePresetListItem,
   OnlinePresetListQuery,
+  OnlinePresetDetail,
   OnlinePresetUseResult,
+  OnlinePresetLikeResult,
+  OnlinePresetProfile,
+  OnlinePresetReplyPage,
+  OnlinePresetVersion,
 } from '@/types/online.ts';
 
 /** Typed wrapper around Tauri `invoke`. */
@@ -924,6 +927,14 @@ export function writeFrontendLog(args: {
   return ipcInvoke<void>('write_frontend_log', args);
 }
 
+/** How the calling window gets rounded corners: `css` means the page rounds itself. */
+export type WindowCornerMode = 'none' | 'native' | 'css';
+
+/** Round the calling frameless window (DWM on Windows 11, CSS on Windows 10). */
+export function applyWindowRoundedCorners(): Promise<WindowCornerMode> {
+  return ipcInvoke<WindowCornerMode>('window_apply_rounded_corners');
+}
+
 export function openDevtools(): Promise<void> {
   return ipcInvoke<void>('open_devtools');
 }
@@ -945,22 +956,15 @@ export function setTrayBetaFeatures(enabled: boolean): Promise<void> {
   return ipcInvoke<void>('set_tray_beta_features', {enabled});
 }
 
-// ── online account (apex.0w0.online) ─────────────────────
+// ── online account (account.0w0.online) ──────────────────
 
-export function onlineAuthStartDeviceLogin(): Promise<OnlineDeviceLoginStart> {
-  return ipcInvoke<OnlineDeviceLoginStart>('online_auth_start_device_login');
+/** 打开应用内登录窗口，完成后返回账号；关闭窗口时以 online_auth.cancelled 失败。 */
+export function onlineAuthLogin(): Promise<OnlineAccount> {
+  return ipcInvoke<OnlineAccount>('online_auth_login');
 }
 
-export function onlineAuthPollDeviceLogin(): Promise<OnlineDeviceLoginPoll> {
-  return ipcInvoke<OnlineDeviceLoginPoll>('online_auth_poll_device_login');
-}
-
-export function onlineAuthOpenVerification(): Promise<void> {
-  return ipcInvoke<void>('online_auth_open_verification');
-}
-
-export function onlineAuthCancelDeviceLogin(): Promise<void> {
-  return ipcInvoke<void>('online_auth_cancel_device_login');
+export function onlineAuthCancelLogin(): Promise<void> {
+  return ipcInvoke<void>('online_auth_cancel_login');
 }
 
 export function onlineAuthGetAccount(): Promise<OnlineAccount | null> {
@@ -980,6 +984,15 @@ export function onlinePresetsList(query: OnlinePresetListQuery): Promise<OnlineP
   return ipcInvoke<OnlinePresetListItem[]>('online_presets_list', {query});
 }
 
+export function onlinePresetDetail(id: string): Promise<OnlinePresetDetail> {
+  return ipcInvoke<OnlinePresetDetail>('online_preset_detail', {id});
+}
+
+/** Takes the preset id of a pending `mxtools://preset/{id}` link, if any. */
+export function onlinePresetTakePendingLink(): Promise<string | null> {
+  return ipcInvoke<string | null>('online_preset_take_pending_link');
+}
+
 export function onlinePresetUse(id: string): Promise<OnlinePresetUseResult> {
   return ipcInvoke<OnlinePresetUseResult>('online_preset_use', {id});
 }
@@ -992,8 +1005,66 @@ export function onlinePresetPublish(args: {
   return ipcInvoke<OnlinePresetListItem>('online_preset_publish', args);
 }
 
-export function onlinePresetComments(id: string): Promise<OnlinePresetComment[]> {
-  return ipcInvoke<OnlinePresetComment[]>('online_preset_comments', {id});
+export function onlinePresetComments(id: string, cursor?: string): Promise<OnlinePresetComment[]> {
+  return ipcInvoke<OnlinePresetComment[]>('online_preset_comments', {id, cursor});
+}
+
+export function onlinePresetCommentReplies(args: {
+  id: string;
+  parentId: string;
+  cursor?: string;
+}): Promise<OnlinePresetReplyPage> {
+  return ipcInvoke<OnlinePresetReplyPage>('online_preset_comment_replies', args);
+}
+
+export function onlinePresetLike(args: {
+  target: 'preset' | 'comment';
+  id: string;
+  liked: boolean;
+}): Promise<OnlinePresetLikeResult> {
+  return ipcInvoke<OnlinePresetLikeResult>('online_preset_like', args);
+}
+
+/** 当前账号发布的预设（含已下架）。 */
+export function onlineMyPresets(query?: OnlinePresetListQuery): Promise<OnlinePresetListItem[]> {
+  return ipcInvoke<OnlinePresetListItem[]>('online_my_presets', {query});
+}
+
+export function onlinePresetUpdateInfo(args: {
+  id: string;
+  title: string;
+  description?: string;
+}): Promise<OnlinePresetDetail> {
+  return ipcInvoke<OnlinePresetDetail>('online_preset_update_info', args);
+}
+
+export function onlinePresetRemove(id: string): Promise<{id: string; status: 'REMOVED'}> {
+  return ipcInvoke<{id: string; status: 'REMOVED'}>('online_preset_remove', {id});
+}
+
+export function onlinePresetRestore(id: string): Promise<OnlinePresetDetail> {
+  return ipcInvoke<OnlinePresetDetail>('online_preset_restore', {id});
+}
+
+/** 用新的配置快照发布新版本；保留链接、点赞、使用数与评论。 */
+export function onlinePresetRevise(args: {
+  id: string;
+  payload: unknown;
+  note?: string;
+}): Promise<OnlinePresetDetail> {
+  return ipcInvoke<OnlinePresetDetail>('online_preset_revise', args);
+}
+
+export function onlinePresetVersions(id: string): Promise<OnlinePresetVersion[]> {
+  return ipcInvoke<OnlinePresetVersion[]>('online_preset_versions', {id});
+}
+
+export function onlinePresetProfile(): Promise<OnlinePresetProfile | null> {
+  return ipcInvoke<OnlinePresetProfile | null>('online_preset_profile');
+}
+
+export function onlinePresetSetReplyMail(enabled: boolean): Promise<OnlinePresetProfile> {
+  return ipcInvoke<OnlinePresetProfile>('online_preset_set_reply_mail', {enabled});
 }
 
 export function onlinePresetCommentCreate(args: {

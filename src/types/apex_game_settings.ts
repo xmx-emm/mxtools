@@ -100,6 +100,12 @@ export interface ApexGameSettingDefinition {
    * 用于 fov_disableAbilityScaling 这类游戏菜单为正向开关、存储键为反向语义的项。
    */
   invertToggle?: boolean;
+  /**
+   * Id of the toggle this field belongs to in the game menu. Children render
+   * indented under the parent row and collapse with it; the parent must be
+   * declared earlier in the same section.
+   */
+  parent?: string;
 }
 
 export interface ApexBindingSnapshot {

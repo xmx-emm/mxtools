@@ -20,17 +20,44 @@ onMounted(() => {
 <template>
   <div class="page-content d-flex flex-column">
     <RequestAdministratorPrivileges :text="t('portForwarding.requestAdmin')"/>
-    <v-card variant="tonal" class="mb-4" :title="t('portForwarding.title')" :text="t('portForwarding.description')">
-      <v-card-actions>
+    <section class="app-section port-forwarding-header">
+      <header class="app-section__header">
+        <div>
+          <h2 class="app-section__title">{{ t('portForwarding.title') }}</h2>
+          <p class="app-section__subtitle">{{ t('portForwarding.description') }}</p>
+        </div>
+      </header>
+      <div class="port-forwarding-actions">
         <BackupsPortForwarding @import_finished="state.update"/>
         <v-spacer/>
         <AddPortForwarding/>
         <v-btn @click="state.update" prepend-icon="mdi-refresh">{{ t('portForwarding.update') }}</v-btn>
         <ClearPortForwarding/>
-      </v-card-actions>
-    </v-card>
-    <ListPortForwarding/>
+      </div>
+    </section>
+    <section class="app-section port-forwarding-list">
+      <ListPortForwarding/>
+    </section>
   </div>
 </template>
 <style scoped>
+.port-forwarding-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--app-border);
+}
+
+.port-forwarding-actions :deep(.v-btn) {
+  height: var(--app-control-height-action);
+}
+
+.port-forwarding-list {
+  overflow: hidden;
+}
+
+.port-forwarding-list :deep(.v-table) {
+  background: transparent;
+}
 </style>

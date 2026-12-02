@@ -1,33 +1,40 @@
-//! 设备码登录流程与账号态。
+//! account.0w0.online（Logto OIDC）登录与账号态。
 //!
-//! 流程：`start` 向服务端申请设备码并在本模块内暂存 → 前端打开浏览器授权页 →
-//! 前端按 `interval` 周期调用 `poll`，批准后本模块兑换令牌并写入
-//! Windows 凭据管理器。`deviceCode` 全程不进入 WebView。
+//! 流程：Rust 生成 PKCE verifier / state / nonce → 在应用内的独立登录窗口
+//! 打开授权页（无痕、无 IPC 权限）→ `on_navigation` 拦截回调地址，页面不会
+//! 真正加载回调 → Rust 以公共客户端身份兑换令牌并写入 Windows 凭据管理器。
+//! 授权码、verifier 和令牌全程不进入主 WebView。
 
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
-use tauri_plugin_opener::OpenerExt;
+use sha2::{Digest, Sha256};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use zeroize::Zeroize;
 
-use super::{api_base, avatar, credential_store, http_client};
+use super::{account_issuer, avatar, credential_store, http_client};
 use crate::ipc_error::{IpcError, IpcResult};
 
-struct PendingDeviceLogin {
-    device_code: String,
-    deadline: Instant,
-    verification_uri_complete: String,
-}
-
-impl Drop for PendingDeviceLogin {
-    fn drop(&mut self) {
-        self.device_code.zeroize();
-    }
-}
-
-static PENDING_LOGIN: Mutex<Option<PendingDeviceLogin>> = Mutex::new(None);
+/// Logto 控制台中 MxTools 原生应用（Native）的 App ID（公开客户端，非机密）。
+/// 构建时可用 `MXTOOLS_LOGTO_CLIENT_ID` 覆盖；显式设为空时登录会明确报错。
+const CLIENT_ID: &str = match option_env!("MXTOOLS_LOGTO_CLIENT_ID") {
+    Some(value) => value,
+    None => "4s4ol0nfcvmmr7xeyo6hx",
+};
+/// 回调地址只用于被登录窗口拦截，不会真正发起请求；需在 Logto 中登记。
+pub(super) const REDIRECT_URI: &str = "http://127.0.0.1/mxtools/callback";
+/// 登录窗口自绘关闭按钮导航到这里，被拦截后按取消处理，同样不会真正发起请求。
+const CANCEL_URI: &str = "http://127.0.0.1/mxtools/cancel";
+const LOGIN_WINDOW_TITLE: &str = "登录 0w0 账号";
+/// 预设 API 资源标识；带上它 Logto 才会签发可由预设服务用 JWKS 校验的 JWT。
+pub(super) const PRESET_API_RESOURCE: &str = "https://mxtools.0w0.online/api";
+const SCOPES: &str = "openid offline_access profile email";
+const LOGIN_WINDOW_LABEL: &str = "account-login-window";
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +42,7 @@ pub(super) struct StoredTokens {
     pub(super) access_token: String,
     pub(super) refresh_token: String,
     pub(super) access_token_expires_at: String,
-    pub(super) refresh_token_expires_at: String,
+    pub(super) account: OnlineAccount,
 }
 
 impl Drop for StoredTokens {
@@ -46,83 +53,66 @@ impl Drop for StoredTokens {
 }
 
 /// 串行化 refresh：refresh token 会轮换，并发请求用同一个旧 token 时，
-/// 落败者会收到 400/401 并误删刚轮换出的新凭据。
+/// 落败者会收到 invalid_grant 并误删刚轮换出的新凭据。
 static REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// access token 剩余有效期不足该值时提前 refresh，吸收时钟偏差与请求耗时。
 const ACCESS_TOKEN_REFRESH_SKEW_SECS: i64 = 60;
 
-#[derive(Serialize, Deserialize, Clone)]
+/// 账号资料来自 id_token；身份标识是 Logto 的 `sub`，权限由预设服务配置决定。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OnlineAccount {
     pub id: String,
-    pub email: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
     pub display_name: Option<String>,
     #[serde(default)]
     pub avatar_url: Option<String>,
-    pub role: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeviceLoginStart {
-    pub user_code: String,
-    pub verification_uri: String,
-    pub verification_uri_complete: String,
-    pub expires_in: u64,
-    pub interval: u64,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "status", rename_all = "camelCase")]
-pub enum DeviceLoginPoll {
-    Pending,
-    SlowDown,
-    Denied,
-    Expired,
-    Approved { account: OnlineAccount },
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DeviceStartResponse {
-    device_code: String,
-    user_code: String,
-    verification_uri: String,
-    verification_uri_complete: String,
-    expires_in: u64,
-    interval: u64,
-}
-
-impl Drop for DeviceStartResponse {
-    fn drop(&mut self) {
-        self.device_code.zeroize();
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DevicePollResponse {
-    status: String,
-    access_token: Option<String>,
+struct TokenResponse {
+    access_token: String,
+    #[serde(default)]
     refresh_token: Option<String>,
-    access_token_expires_at: Option<String>,
-    refresh_token_expires_at: Option<String>,
+    #[serde(default)]
+    id_token: Option<String>,
+    expires_in: i64,
 }
 
-impl Drop for DevicePollResponse {
+impl Drop for TokenResponse {
     fn drop(&mut self) {
-        if let Some(token) = self.access_token.as_mut() {
-            token.zeroize();
-        }
+        self.access_token.zeroize();
         if let Some(token) = self.refresh_token.as_mut() {
             token.zeroize();
         }
     }
 }
 
-/// 服务端错误体（NestJS 统一格式）。`message` 可能是字符串或数组。
+#[derive(Deserialize)]
+pub(super) struct IdTokenClaims {
+    iss: String,
+    aud: Value,
+    sub: String,
+    #[serde(default)]
+    nonce: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    picture: Option<String>,
+}
+
+/// 服务端错误体：OIDC 的 `error_description`/`error`，或 `message`（字符串/数组）。
 pub(super) fn server_message(body: &Value) -> Option<String> {
+    if let Some(text) = body.get("error_description").and_then(Value::as_str) {
+        return Some(text.to_string());
+    }
     match body.get("message") {
         Some(Value::String(text)) => Some(text.clone()),
         Some(Value::Array(items)) => Some(
@@ -132,7 +122,7 @@ pub(super) fn server_message(body: &Value) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join("; "),
         ),
-        _ => None,
+        _ => body.get("error").and_then(Value::as_str).map(str::to_string),
     }
 }
 
@@ -151,6 +141,10 @@ async fn error_from_response(response: reqwest::Response) -> IpcError {
 
 fn network_error(error: reqwest::Error) -> IpcError {
     IpcError::new("online_auth.network", error.to_string())
+}
+
+fn protocol_error(message: impl Into<String>) -> IpcError {
+    IpcError::new("online_auth.protocol", message)
 }
 
 fn credential_error(code: u32) -> IpcError {
@@ -174,7 +168,7 @@ fn load_tokens() -> IpcResult<Option<StoredTokens>> {
     blob.zeroize();
     match parsed {
         Ok(tokens) => Ok(Some(tokens)),
-        // 旧格式或损坏的凭据：清掉并视为未登录，而不是让登录态卡死。
+        // 旧的 Apex 设备码凭据或损坏的凭据：清掉并视为未登录。
         Err(_) => {
             credential_store::delete().map_err(credential_error)?;
             Ok(None)
@@ -182,224 +176,418 @@ fn load_tokens() -> IpcResult<Option<StoredTokens>> {
     }
 }
 
-fn validate_verification_url(base: &str, value: String) -> IpcResult<String> {
-    let base = Url::parse(base)
-        .map_err(|error| IpcError::new("online_auth.client_init", error.to_string()))?;
-    let url = Url::parse(&value)
-        .map_err(|_| IpcError::new("online_auth.protocol", "授权地址格式无效"))?;
-    let official_origin_is_https =
-        base.host_str() != Some("apex.0w0.online") || base.scheme() == "https";
-    let valid = official_origin_is_https
-        && matches!(url.scheme(), "http" | "https")
-        && url.origin() == base.origin()
-        && url.username().is_empty()
-        && url.password().is_none();
-    if !valid {
+fn client_id() -> IpcResult<&'static str> {
+    if CLIENT_ID.trim().is_empty() {
         return Err(IpcError::new(
-            "online_auth.protocol",
-            "授权地址与在线服务来源不一致",
+            "online_auth.not_configured",
+            "此版本未配置 account.0w0.online 登录客户端",
         ));
     }
-    Ok(url.to_string())
+    Ok(CLIENT_ID)
 }
 
-/// 发起设备码登录。返回给前端的数据不包含 `deviceCode`。
-#[tauri::command]
-pub async fn online_auth_start_device_login() -> IpcResult<DeviceLoginStart> {
-    let client = http_client()?;
-    let base = api_base();
-    let response = client
-        .post(format!("{base}/auth/device/start"))
-        .json(&serde_json::json!({
-            "clientLabel": concat!("MxTools ", env!("CARGO_PKG_VERSION")),
-        }))
-        .send()
-        .await
-        .map_err(network_error)?;
-    if !response.status().is_success() {
-        return Err(error_from_response(response).await);
-    }
-    let mut started = response
-        .json::<DeviceStartResponse>()
-        .await
-        .map_err(|error| IpcError::new("online_auth.protocol", error.to_string()))?;
-    let verification_uri =
-        validate_verification_url(&base, std::mem::take(&mut started.verification_uri))?;
-    let verification_uri_complete = validate_verification_url(
-        &base,
-        std::mem::take(&mut started.verification_uri_complete),
-    )?;
-
-    *PENDING_LOGIN.lock().expect("pending login lock poisoned") = Some(PendingDeviceLogin {
-        device_code: std::mem::take(&mut started.device_code),
-        deadline: Instant::now() + Duration::from_secs(started.expires_in),
-        verification_uri_complete: verification_uri_complete.clone(),
-    });
-
-    Ok(DeviceLoginStart {
-        user_code: std::mem::take(&mut started.user_code),
-        verification_uri,
-        verification_uri_complete,
-        expires_in: started.expires_in,
-        interval: started.interval.max(2),
-    })
+/// 登录窗口无系统边框（Windows 11 由 DWM 绘制圆角与阴影），由注入脚本在页面顶部
+/// 画一条可拖动的标题栏和关闭按钮；关闭按钮导航到被拦截的取消地址，不需要
+/// 给外部页面开放任何 IPC。同时隐藏页面滚动条（仍可滚轮滚动）。
+fn login_frame_script(title: &str) -> IpcResult<String> {
+    let title = serde_json::to_string(title).map_err(|error| protocol_error(error.to_string()))?;
+    let cancel = serde_json::to_string(CANCEL_URI).map_err(|error| protocol_error(error.to_string()))?;
+    Ok(format!(
+        r#"(() => {{
+  if (window.top !== window || !/^https?:$/.test(location.protocol)) return;
+  const mount = () => {{
+    if (document.getElementById('mxtools-login-frame')) return;
+    const page = document.createElement('style');
+    page.textContent = 'html, body {{ scrollbar-width: none; }} ::-webkit-scrollbar {{ display: none; width: 0; height: 0; }}';
+    const host = document.createElement('div');
+    host.id = 'mxtools-login-frame';
+    host.style.cssText = 'position:fixed;inset:0 0 auto 0;height:40px;z-index:2147483647;app-region:drag;-webkit-app-region:drag;';
+    const root = host.attachShadow({{ mode: 'closed' }});
+    root.innerHTML = `<style>
+      :host {{ all: initial; }}
+      .bar {{ display:flex; align-items:center; height:40px; padding:0 6px 0 14px; gap:8px;
+        font:500 12px/1 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
+        color:rgba(255,255,255,.72); user-select:none; }}
+      .title {{ flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; letter-spacing:.02em; }}
+      button {{ app-region:no-drag; -webkit-app-region:no-drag; display:grid; place-items:center;
+        width:28px; height:28px; padding:0; border:0; border-radius:6px; background:transparent;
+        color:inherit; cursor:pointer; transition:background-color .12s, color .12s; }}
+      button:hover {{ background:#c42b1c; color:#fff; }}
+      button:active {{ background:#a52517; color:#fff; }}
+      button:focus-visible {{ outline:2px solid #4a9eff; outline-offset:-2px; }}
+      @media (prefers-color-scheme: light) {{ .bar {{ color:rgba(0,0,0,.66); }} }}
+    </style><div class="bar"><span class="title"></span><button type="button" aria-label="关闭" title="关闭">
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+    </button></div>`;
+    root.querySelector('.title').textContent = {title};
+    root.querySelector('button').addEventListener('click', () => {{ location.href = {cancel}; }});
+    (document.head || document.documentElement).appendChild(page);
+    document.documentElement.appendChild(host);
+  }};
+  if (document.documentElement) mount();
+  document.addEventListener('DOMContentLoaded', mount, {{ once: true }});
+}})();"#
+    ))
 }
 
-fn pending_verification_url(
-    pending: Option<&PendingDeviceLogin>,
-    now: Instant,
-) -> IpcResult<String> {
-    let pending = pending
-        .filter(|pending| now < pending.deadline)
-        .ok_or_else(|| IpcError::new("online_auth.no_pending_login", "没有未过期的设备码登录"))?;
-    Ok(pending.verification_uri_complete.clone())
+fn random_url_token() -> IpcResult<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes)
+        .map_err(|error| IpcError::new("online_auth.random", error.to_string()))?;
+    let token = URL_SAFE_NO_PAD.encode(bytes);
+    bytes.zeroize();
+    Ok(token)
 }
 
-// Only native, origin-validated login state supplies the URL, never IPC input.
-#[tauri::command]
-pub fn online_auth_open_verification(app: tauri::AppHandle) -> IpcResult<()> {
-    let url = pending_verification_url(
-        PENDING_LOGIN
-            .lock()
-            .expect("pending login lock poisoned")
-            .as_ref(),
-        Instant::now(),
-    )?;
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|error| IpcError::new("online_auth.open_browser", error.to_string()))
+pub(super) fn pkce_challenge(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-/// 轮询一次设备码状态；批准后兑换令牌、写入凭据管理器并返回账号。
-#[tauri::command]
-pub async fn online_auth_poll_device_login() -> IpcResult<DeviceLoginPoll> {
-    let device_code = {
-        let guard = PENDING_LOGIN.lock().expect("pending login lock poisoned");
-        match guard.as_ref() {
-            None => {
-                return Err(IpcError::new(
-                    "online_auth.no_pending_login",
-                    "没有进行中的设备码登录",
-                ))
-            }
-            Some(pending) if Instant::now() >= pending.deadline => None,
-            Some(pending) => Some(pending.device_code.clone()),
-        }
+pub(super) fn authorization_url(
+    issuer: &str,
+    client_id: &str,
+    state: &str,
+    nonce: &str,
+    challenge: &str,
+) -> IpcResult<Url> {
+    let mut url = Url::parse(&format!("{issuer}/auth"))
+        .map_err(|error| IpcError::new("online_auth.client_init", error.to_string()))?;
+    url.query_pairs_mut()
+        .append_pair("client_id", client_id)
+        .append_pair("redirect_uri", REDIRECT_URI)
+        .append_pair("response_type", "code")
+        .append_pair("scope", SCOPES)
+        .append_pair("resource", PRESET_API_RESOURCE)
+        // Logto 只在 consent 提示下签发 refresh token。
+        .append_pair("prompt", "consent")
+        .append_pair("state", state)
+        .append_pair("nonce", nonce)
+        .append_pair("code_challenge", challenge)
+        .append_pair("code_challenge_method", "S256");
+    Ok(url)
+}
+
+/// 是否为登记的回调地址（scheme/host/port/path 完全一致）。
+pub(super) fn is_redirect_target(url: &Url) -> bool {
+    is_same_target(url, REDIRECT_URI)
+}
+
+fn is_same_target(url: &Url, target: &str) -> bool {
+    let Ok(expected) = Url::parse(target) else {
+        return false;
     };
-    let Some(device_code) = device_code else {
-        clear_pending_login();
-        return Ok(DeviceLoginPoll::Expired);
+    url.scheme() == expected.scheme()
+        && url.host_str() == expected.host_str()
+        && url.port_or_known_default() == expected.port_or_known_default()
+        && url.path() == expected.path()
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum CallbackOutcome {
+    Code(String),
+    Denied,
+    Failed(String),
+}
+
+/// 解析回调参数；state 不一致视为伪造回调。
+pub(super) fn parse_callback(url: &Url, expected_state: &str) -> CallbackOutcome {
+    let mut code = None;
+    let mut state = None;
+    let mut error = None;
+    let mut description = None;
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "code" => code = Some(value.into_owned()),
+            "state" => state = Some(value.into_owned()),
+            "error" => error = Some(value.into_owned()),
+            "error_description" => description = Some(value.into_owned()),
+            _ => {}
+        }
+    }
+    if state.as_deref() != Some(expected_state) {
+        return CallbackOutcome::Failed("登录回调的 state 不匹配".into());
+    }
+    match (code, error) {
+        (_, Some(error)) if error == "access_denied" => CallbackOutcome::Denied,
+        (_, Some(error)) => CallbackOutcome::Failed(description.unwrap_or(error)),
+        (Some(code), None) if !code.is_empty() => CallbackOutcome::Code(code),
+        _ => CallbackOutcome::Failed("登录回调缺少授权码".into()),
+    }
+}
+
+/// 仅解码 id_token 载荷：令牌直接来自 TLS 下的 token 端点（OIDC Core 3.1.3.7），
+/// 此处校验 iss / aud / nonce；签名由需要信任它的预设服务端用 JWKS 校验访问令牌。
+pub(super) fn decode_id_token(token: &str) -> IpcResult<IdTokenClaims> {
+    let payload = token
+        .split('.')
+        .nth(1)
+        .ok_or_else(|| protocol_error("id_token 格式无效"))?;
+    let bytes = URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .map_err(|_| protocol_error("id_token 格式无效"))?;
+    serde_json::from_slice(&bytes).map_err(|_| protocol_error("id_token 载荷无效"))
+}
+
+pub(super) fn validate_claims(
+    claims: &IdTokenClaims,
+    issuer: &str,
+    client_id: &str,
+    nonce: Option<&str>,
+) -> IpcResult<()> {
+    let audience_ok = match &claims.aud {
+        Value::String(aud) => aud == client_id,
+        Value::Array(items) => items.iter().any(|item| item.as_str() == Some(client_id)),
+        _ => false,
     };
-
-    let client = http_client()?;
-    let response = client
-        .post(format!("{}/auth/device/poll", api_base()))
-        .json(&serde_json::json!({ "deviceCode": device_code }))
-        .send()
-        .await
-        .map_err(network_error)?;
-    if response.status().as_u16() == 429 {
-        return Ok(DeviceLoginPoll::SlowDown);
+    if claims.iss != issuer || !audience_ok || claims.sub.trim().is_empty() {
+        return Err(protocol_error("id_token 的签发方或受众不匹配"));
     }
-    if !response.status().is_success() {
-        return Err(error_from_response(response).await);
+    if let Some(expected) = nonce {
+        if claims.nonce.as_deref() != Some(expected) {
+            return Err(protocol_error("id_token 的 nonce 不匹配"));
+        }
     }
-    let mut poll = response
-        .json::<DevicePollResponse>()
-        .await
-        .map_err(|error| IpcError::new("online_auth.protocol", error.to_string()))?;
-
-    match poll.status.as_str() {
-        "pending" => Ok(DeviceLoginPoll::Pending),
-        "denied" => {
-            clear_pending_login();
-            Ok(DeviceLoginPoll::Denied)
-        }
-        "expired" => {
-            clear_pending_login();
-            Ok(DeviceLoginPoll::Expired)
-        }
-        "approved" => {
-            clear_pending_login();
-            let tokens = StoredTokens {
-                access_token: poll.access_token.take().ok_or_else(missing_token_error)?,
-                refresh_token: poll.refresh_token.take().ok_or_else(missing_token_error)?,
-                access_token_expires_at: poll
-                    .access_token_expires_at
-                    .take()
-                    .ok_or_else(missing_token_error)?,
-                refresh_token_expires_at: poll
-                    .refresh_token_expires_at
-                    .take()
-                    .ok_or_else(missing_token_error)?,
-            };
-            save_tokens(&tokens)?;
-            let account = fetch_me(&client, &tokens.access_token).await?;
-            Ok(DeviceLoginPoll::Approved { account })
-        }
-        other => Err(
-            IpcError::new("online_auth.protocol", "服务端返回了未知的轮询状态")
-                .with_detail("status", other),
-        ),
-    }
-}
-
-fn missing_token_error() -> IpcError {
-    IpcError::new("online_auth.protocol", "批准结果缺少令牌字段")
-}
-
-fn clear_pending_login() {
-    *PENDING_LOGIN.lock().expect("pending login lock poisoned") = None;
-}
-
-/// 取消进行中的设备码登录（关闭对话框时调用）。
-#[tauri::command]
-pub fn online_auth_cancel_device_login() -> IpcResult<()> {
-    clear_pending_login();
     Ok(())
 }
 
-async fn fetch_me(client: &reqwest::Client, access_token: &str) -> IpcResult<OnlineAccount> {
+fn non_empty(value: &Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+pub(super) fn account_from_claims(claims: &IdTokenClaims) -> OnlineAccount {
+    OnlineAccount {
+        id: claims.sub.clone(),
+        email: non_empty(&claims.email),
+        display_name: non_empty(&claims.name).or_else(|| non_empty(&claims.username)),
+        avatar_url: non_empty(&claims.picture),
+    }
+}
+
+fn expires_at(expires_in: i64) -> String {
+    (chrono::Utc::now() + chrono::Duration::seconds(expires_in.max(0))).to_rfc3339()
+}
+
+async fn request_tokens(
+    client: &reqwest::Client,
+    form: &[(&str, &str)],
+) -> IpcResult<Result<TokenResponse, IpcError>> {
     let response = client
-        .get(format!("{}/me", api_base()))
-        .bearer_auth(access_token)
+        .post(format!("{}/token", account_issuer()))
+        .form(form)
         .send()
         .await
         .map_err(network_error)?;
     if !response.status().is_success() {
-        return Err(error_from_response(response).await);
+        return Ok(Err(error_from_response(response).await));
     }
-    let account = response
-        .json::<OnlineAccount>()
+    response
+        .json::<TokenResponse>()
         .await
-        .map_err(|error| IpcError::new("online_auth.protocol", error.to_string()))?;
-    avatar::remember_avatar_url(account.avatar_url.as_deref());
-    Ok(account)
+        .map(Ok)
+        .map_err(|error| protocol_error(error.to_string()))
+}
+
+type CallbackSender = Arc<Mutex<Option<tokio::sync::oneshot::Sender<Option<Url>>>>>;
+
+fn send_callback(sender: &CallbackSender, value: Option<Url>) {
+    if let Some(sender) = sender.lock().expect("login callback lock poisoned").take() {
+        let _ = sender.send(value);
+    }
+}
+
+/// 在应用内登录窗口完成 account.0w0.online 授权，返回登录后的账号。
+/// 用户关闭登录窗口返回 `online_auth.cancelled`。
+#[tauri::command]
+pub async fn online_auth_login(app: tauri::AppHandle) -> IpcResult<OnlineAccount> {
+    let client_id = client_id()?;
+    if let Some(existing) = app.get_webview_window(LOGIN_WINDOW_LABEL) {
+        let _ = existing.set_focus();
+        return Err(IpcError::new(
+            "online_auth.login_in_progress",
+            "登录窗口已打开",
+        ));
+    }
+    let issuer = account_issuer();
+    let mut verifier = random_url_token()?;
+    let state = random_url_token()?;
+    let nonce = random_url_token()?;
+    let auth_url = authorization_url(&issuer, client_id, &state, &nonce, &pkce_challenge(&verifier))?;
+
+    let login_frame = login_frame_script(LOGIN_WINDOW_TITLE)?;
+
+    let (sender, receiver) = tokio::sync::oneshot::channel::<Option<Url>>();
+    let sender: CallbackSender = Arc::new(Mutex::new(Some(sender)));
+    let navigation_sender = sender.clone();
+
+    let mut builder = WebviewWindowBuilder::new(&app, LOGIN_WINDOW_LABEL, WebviewUrl::External(auth_url))
+        .title(LOGIN_WINDOW_TITLE)
+        .inner_size(540.0, 720.0)
+        // 无系统标题栏：Windows 11 用系统圆角与阴影，Windows 10 由 window_corners 裁圆角；关闭按钮由 login_frame 自绘。
+        .decorations(false)
+        .shadow(true)
+        .resizable(false)
+        .minimizable(false)
+        .maximizable(false)
+        .center()
+        .incognito(true)
+        .initialization_script(&login_frame)
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .on_navigation(move |url| {
+            if is_redirect_target(url) {
+                send_callback(&navigation_sender, Some(url.clone()));
+                return false;
+            }
+            if is_same_target(url, CANCEL_URI) {
+                send_callback(&navigation_sender, None);
+                return false;
+            }
+            matches!(url.scheme(), "https" | "http") || url.as_str() == "about:blank"
+        });
+    if let Some(main) = app.get_webview_window("main") {
+        // 标题栏与页面配色跟随主窗口的明暗主题。
+        if let Ok(theme) = main.theme() {
+            builder = builder.theme(Some(theme));
+        }
+        builder = builder.parent(&main).map_err(|error| {
+            IpcError::new("online_auth.window", error.to_string())
+        })?;
+    }
+    let window = builder
+        .build()
+        .map_err(|error| IpcError::new("online_auth.window", error.to_string()))?;
+    crate::window_corners::apply_clipped_rounded_corners(&window);
+    let close_sender = sender.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+            send_callback(&close_sender, None);
+        }
+    });
+
+    let callback = tokio::time::timeout(LOGIN_TIMEOUT, receiver).await;
+    let _ = window.close();
+    let callback = match callback {
+        Ok(Ok(Some(url))) => url,
+        Ok(_) => {
+            verifier.zeroize();
+            return Err(IpcError::new("online_auth.cancelled", "已取消登录"));
+        }
+        Err(_) => {
+            verifier.zeroize();
+            return Err(IpcError::new("online_auth.expired", "登录超时，请重试"));
+        }
+    };
+
+    let mut code = match parse_callback(&callback, &state) {
+        CallbackOutcome::Code(code) => code,
+        CallbackOutcome::Denied => {
+            verifier.zeroize();
+            return Err(IpcError::new("online_auth.denied", "授权被拒绝"));
+        }
+        CallbackOutcome::Failed(message) => {
+            verifier.zeroize();
+            return Err(protocol_error(message));
+        }
+    };
+
+    let client = http_client()?;
+    let exchanged = request_tokens(
+        &client,
+        &[
+            ("grant_type", "authorization_code"),
+            ("client_id", client_id),
+            ("code", &code),
+            ("redirect_uri", REDIRECT_URI),
+            ("code_verifier", &verifier),
+            ("resource", PRESET_API_RESOURCE),
+        ],
+    )
+    .await;
+    code.zeroize();
+    verifier.zeroize();
+    let mut response = exchanged??;
+
+    let id_token = response
+        .id_token
+        .take()
+        .ok_or_else(|| protocol_error("令牌响应缺少 id_token"))?;
+    let claims = decode_id_token(&id_token)?;
+    validate_claims(&claims, &issuer, client_id, Some(&nonce))?;
+    let refresh_token = response
+        .refresh_token
+        .take()
+        .ok_or_else(|| protocol_error("令牌响应缺少 refresh_token"))?;
+    let tokens = StoredTokens {
+        access_token: std::mem::take(&mut response.access_token),
+        refresh_token,
+        access_token_expires_at: expires_at(response.expires_in),
+        account: account_from_claims(&claims),
+    };
+    save_tokens(&tokens)?;
+    avatar::remember_avatar_url(tokens.account.avatar_url.as_deref());
+    super::presets::spawn_profile_sync(id_token, tokens.access_token.clone());
+    Ok(tokens.account.clone())
+}
+
+/// 关闭进行中的登录窗口；等待中的 `online_auth_login` 随之返回取消。
+#[tauri::command]
+pub fn online_auth_cancel_login(app: tauri::AppHandle) -> IpcResult<()> {
+    if let Some(window) = app.get_webview_window(LOGIN_WINDOW_LABEL) {
+        let _ = window.close();
+    }
+    Ok(())
 }
 
 /// 用 refresh token 换新令牌。返回 `Ok(None)` 表示 refresh 已失效（应登出）。
 async fn refresh_tokens(
     client: &reqwest::Client,
-    refresh_token: &str,
+    current: &StoredTokens,
 ) -> IpcResult<Option<StoredTokens>> {
-    let response = client
-        .post(format!("{}/auth/refresh", api_base()))
-        .json(&serde_json::json!({ "refreshToken": refresh_token }))
-        .send()
-        .await
-        .map_err(network_error)?;
-    let status = response.status();
-    if status.as_u16() == 401 || status.as_u16() == 400 {
-        return Ok(None);
+    let client_id = client_id()?;
+    let mut response = match request_tokens(
+        client,
+        &[
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id),
+            ("refresh_token", &current.refresh_token),
+            ("resource", PRESET_API_RESOURCE),
+        ],
+    )
+    .await?
+    {
+        Ok(response) => response,
+        Err(error) if error.code == "online_auth.rejected" || error.code == "online_auth.unauthorized" => {
+            return Ok(None)
+        }
+        Err(error) => return Err(error),
+    };
+    let mut account = current.account.clone();
+    let id_token = response.id_token.take();
+    if let Some(id_token) = &id_token {
+        let claims = decode_id_token(id_token)?;
+        validate_claims(&claims, &account_issuer(), client_id, None)?;
+        if claims.sub != current.account.id {
+            return Err(protocol_error("刷新后的账号与当前账号不一致"));
+        }
+        account = account_from_claims(&claims);
     }
-    if !status.is_success() {
-        return Err(error_from_response(response).await);
-    }
-    let tokens = response
-        .json::<StoredTokens>()
-        .await
-        .map_err(|error| IpcError::new("online_auth.protocol", error.to_string()))?;
+    let tokens = StoredTokens {
+        access_token: std::mem::take(&mut response.access_token),
+        refresh_token: response
+            .refresh_token
+            .take()
+            .unwrap_or_else(|| current.refresh_token.clone()),
+        access_token_expires_at: expires_at(response.expires_in),
+        account,
+    };
     save_tokens(&tokens)?;
+    avatar::remember_avatar_url(tokens.account.avatar_url.as_deref());
+    if let Some(id_token) = id_token {
+        super::presets::spawn_profile_sync(id_token, tokens.access_token.clone());
+    }
     Ok(Some(tokens))
 }
 
@@ -417,7 +605,7 @@ async fn refresh_serialized(
     if current.refresh_token != stale.refresh_token {
         return Ok(Some(current));
     }
-    if let Some(renewed) = refresh_tokens(client, &current.refresh_token).await? {
+    if let Some(renewed) = refresh_tokens(client, &current).await? {
         return Ok(Some(renewed));
     }
     match load_tokens()? {
@@ -430,7 +618,7 @@ async fn refresh_serialized(
 }
 
 /// access token 是否仍在有效期内（留出 [`ACCESS_TOKEN_REFRESH_SKEW_SECS`]）。
-/// 过期时间无法解析时返回 `None`，由调用方向服务端探测。
+/// 过期时间无法解析时返回 `None`，调用方按已过期处理。
 pub(super) fn access_token_is_fresh(
     expires_at: &str,
     now: chrono::DateTime<chrono::Utc>,
@@ -442,89 +630,83 @@ pub(super) fn access_token_is_fresh(
     )
 }
 
-/// 读取当前登录账号；未登录返回 `null`。令牌过期时自动 refresh，
-/// refresh 失效则清除本地凭据并视为未登录。网络故障返回错误而不是登出。
+/// 读取当前登录账号；未登录返回 `null`。令牌过期时尝试 refresh：refresh
+/// 失效则清除本地凭据，网络故障时保留登录态并返回本地缓存的账号资料。
 #[tauri::command]
 pub async fn online_auth_get_account() -> IpcResult<Option<OnlineAccount>> {
     let Some(tokens) = load_tokens()? else {
         avatar::remember_avatar_url(None);
         return Ok(None);
     };
+    if access_token_is_fresh(&tokens.access_token_expires_at, chrono::Utc::now()) == Some(true) {
+        avatar::remember_avatar_url(tokens.account.avatar_url.as_deref());
+        return Ok(Some(tokens.account.clone()));
+    }
     let client = http_client()?;
-
-    let response = client
-        .get(format!("{}/me", api_base()))
-        .bearer_auth(&tokens.access_token)
-        .send()
-        .await
-        .map_err(network_error)?;
-    if response.status().is_success() {
-        let account = response
-            .json::<OnlineAccount>()
-            .await
-            .map_err(|error| IpcError::new("online_auth.protocol", error.to_string()))?;
-        avatar::remember_avatar_url(account.avatar_url.as_deref());
-        return Ok(Some(account));
-    }
-    if response.status().as_u16() != 401 {
-        return Err(error_from_response(response).await);
-    }
-
-    match refresh_serialized(&client, &tokens).await? {
-        Some(renewed) => Ok(Some(fetch_me(&client, &renewed.access_token).await?)),
-        None => {
+    match refresh_serialized(&client, &tokens).await {
+        Ok(Some(renewed)) => Ok(Some(renewed.account.clone())),
+        Ok(None) => {
             avatar::remember_avatar_url(None);
             Ok(None)
         }
+        Err(error) if error.code == "online_auth.network" => {
+            avatar::remember_avatar_url(tokens.account.avatar_url.as_deref());
+            Ok(Some(tokens.account.clone()))
+        }
+        Err(error) => Err(error),
     }
 }
 
 /// 供其他在线功能以登录态调用 API：返回当前有效的 access token，
 /// 必要时自动 refresh；refresh 失效时清除本地凭据并返回 `None`。
-/// 过期时间可解析时只做本地判断，不再为每次调用额外请求 `/me`。
 pub(super) async fn current_access_token() -> IpcResult<Option<String>> {
     let Some(mut tokens) = load_tokens()? else {
         return Ok(None);
     };
-    let client = http_client()?;
-    match access_token_is_fresh(&tokens.access_token_expires_at, chrono::Utc::now()) {
-        Some(true) => return Ok(Some(std::mem::take(&mut tokens.access_token))),
-        Some(false) => {}
-        None => {
-            let probe = client
-                .get(format!("{}/me", api_base()))
-                .bearer_auth(&tokens.access_token)
-                .send()
-                .await
-                .map_err(network_error)?;
-            if probe.status().is_success() {
-                return Ok(Some(std::mem::take(&mut tokens.access_token)));
-            }
-            if probe.status().as_u16() != 401 {
-                return Err(error_from_response(probe).await);
-            }
-        }
+    if access_token_is_fresh(&tokens.access_token_expires_at, chrono::Utc::now()) == Some(true) {
+        return Ok(Some(std::mem::take(&mut tokens.access_token)));
     }
+    let client = http_client()?;
     Ok(refresh_serialized(&client, &tokens)
         .await?
         .map(|mut renewed| std::mem::take(&mut renewed.access_token)))
 }
 
-/// 登出：撤销 refresh token（尽力而为）并删除本地凭据。
+/// 预设服务拒绝了本地仍判定为有效的 access token（签名密钥轮换、本机时钟
+/// 偏差等）：强制 refresh 一次。若其他请求已轮换出新 token 则直接复用；
+/// refresh token 也失效时 [`refresh_serialized`] 会清除凭据并返回 `None`。
+pub(super) async fn renew_rejected_access_token(rejected: &str) -> IpcResult<Option<String>> {
+    let Some(mut tokens) = load_tokens()? else {
+        return Ok(None);
+    };
+    if tokens.access_token != rejected {
+        return Ok(Some(std::mem::take(&mut tokens.access_token)));
+    }
+    let client = http_client()?;
+    Ok(refresh_serialized(&client, &tokens)
+        .await?
+        .map(|mut renewed| std::mem::take(&mut renewed.access_token)))
+}
+
+/// 登出：在账号服务撤销 refresh token（尽力而为）并删除本地凭据。
+/// 登录窗口是无痕的，不留下需要额外结束的浏览器会话。
 #[tauri::command]
 pub async fn online_auth_logout() -> IpcResult<()> {
     let _guard = REFRESH_LOCK.lock().await;
     if let Some(tokens) = load_tokens()? {
-        if let Ok(client) = http_client() {
+        if let (Ok(client), Ok(client_id)) = (http_client(), client_id()) {
             let _ = client
-                .post(format!("{}/auth/logout", api_base()))
-                .json(&serde_json::json!({ "refreshToken": tokens.refresh_token }))
+                .post(format!("{}/token/revocation", account_issuer()))
+                .form(&[
+                    ("token", tokens.refresh_token.as_str()),
+                    ("token_type_hint", "refresh_token"),
+                    ("client_id", client_id),
+                ])
                 .send()
                 .await;
         }
     }
     credential_store::delete().map_err(credential_error)?;
-    clear_pending_login();
     avatar::remember_avatar_url(None);
     Ok(())
 }

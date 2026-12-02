@@ -4,6 +4,7 @@ import type {Component} from 'vue';
 import {useI18n} from 'vue-i18n';
 import {tools} from '@/router.ts';
 import {useSettingsStore} from '@/stores/settings.ts';
+import appIconUrl from '../../src-tauri/icons/128x128.png';
 
 interface DashboardTool {
   path: string;
@@ -112,9 +113,7 @@ const primaryResumeTool = computed<ResumeTool>(() => (
       <div class="dashboard__content">
         <header class="workspace-bar">
           <div class="brand-lockup">
-            <span class="brand-lockup__mark" aria-hidden="true">
-              <v-icon icon="mdi-toolbox-outline" size="21"/>
-            </span>
+            <img class="brand-lockup__mark" :src="appIconUrl" alt="" aria-hidden="true" draggable="false"/>
             <div class="brand-lockup__copy">
               <h1>{{ t('dashboard.introTitle') }}</h1>
               <p>{{ t('dashboard.introTagline') }}</p>
@@ -174,7 +173,6 @@ const primaryResumeTool = computed<ResumeTool>(() => (
               <h2 id="dashboard-tools-title">{{ t('dashboard.utilities') }}</h2>
               <p>{{ t('dashboard.subtitle') }}</p>
             </div>
-            <span class="tool-index__count" aria-hidden="true">{{ allTools.length }}</span>
           </div>
 
           <div class="tool-grid">
@@ -189,7 +187,6 @@ const primaryResumeTool = computed<ResumeTool>(() => (
                   <v-icon :icon="group.icon" size="19"/>
                 </span>
                 <h3 :id="`tool-group-${groupIndex}`">{{ t(group.nameKey) }}</h3>
-                <span class="tool-group__number" aria-hidden="true">0{{ group.children.length }}</span>
                 <v-icon class="tool-group__arrow" icon="mdi-chevron-right" size="17" aria-hidden="true"/>
               </RouterLink>
 
@@ -236,9 +233,7 @@ const primaryResumeTool = computed<ResumeTool>(() => (
   min-height: 0;
   overflow: hidden;
   color: rgb(var(--v-theme-on-surface));
-  background:
-    linear-gradient(180deg, rgba(var(--v-theme-primary), 0.045), transparent 190px),
-    rgb(var(--v-theme-background));
+  background: rgb(var(--v-theme-background));
 }
 
 .dashboard__scroll {
@@ -273,16 +268,12 @@ const primaryResumeTool = computed<ResumeTool>(() => (
 }
 
 .brand-lockup__mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 38px;
-  width: 38px;
-  height: 38px;
-  color: rgb(var(--v-theme-primary));
-  border: 1px solid rgba(var(--v-theme-primary), 0.28);
-  border-radius: var(--app-radius-md);
-  background: rgba(var(--v-theme-primary), 0.09);
+  display: block;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  user-select: none;
 }
 
 .brand-lockup__copy {
@@ -508,21 +499,6 @@ const primaryResumeTool = computed<ResumeTool>(() => (
   line-height: 1.45;
 }
 
-.tool-index__count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 27px;
-  height: 22px;
-  padding: 0 6px;
-  color: rgb(var(--v-theme-primary));
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  border: 1px solid rgba(var(--v-theme-primary), 0.22);
-  border-radius: 7px;
-  background: rgba(var(--v-theme-primary), 0.07);
-}
-
 .tool-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -598,13 +574,6 @@ const primaryResumeTool = computed<ResumeTool>(() => (
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.tool-group__number {
-  flex: 0 0 auto;
-  color: rgba(var(--v-theme-on-surface), 0.64);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
 }
 
 .tool-group__list {

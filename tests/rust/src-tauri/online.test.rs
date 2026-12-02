@@ -1,4 +1,4 @@
-use super::auth::{server_message, DeviceLoginPoll, OnlineAccount, StoredTokens};
+use super::auth::{server_message, OnlineAccount, StoredTokens};
 use serde_json::Value;
 
 #[test]
@@ -6,33 +6,30 @@ fn stored_tokens_round_trip_through_camel_case_json() {
     let tokens = StoredTokens {
         access_token: "access".into(),
         refresh_token: "refresh".into(),
-        access_token_expires_at: "2026-08-13T00:00:00.000Z".into(),
-        refresh_token_expires_at: "2026-08-20T00:00:00.000Z".into(),
+        access_token_expires_at: "2026-08-13T00:00:00+00:00".into(),
+        account: OnlineAccount {
+            id: "sub-1".into(),
+            email: Some("user@example.com".into()),
+            display_name: None,
+            avatar_url: Some("https://cdn.example.com/a.png".into()),
+        },
     };
     let json = serde_json::to_value(&tokens).unwrap();
     assert_eq!(json["accessToken"], "access");
-    assert_eq!(json["refreshTokenExpiresAt"], "2026-08-20T00:00:00.000Z");
+    assert_eq!(json["account"]["avatarUrl"], "https://cdn.example.com/a.png");
     let parsed: StoredTokens = serde_json::from_value(json).unwrap();
     assert_eq!(parsed.refresh_token, "refresh");
+    assert_eq!(parsed.account.id, "sub-1");
 }
 
 #[test]
-fn poll_result_serializes_with_a_status_tag() {
-    let pending = serde_json::to_value(DeviceLoginPoll::Pending).unwrap();
-    assert_eq!(pending["status"], "pending");
-    let approved = serde_json::to_value(DeviceLoginPoll::Approved {
-        account: OnlineAccount {
-            id: "user-1".into(),
-            email: "user@example.com".into(),
-            display_name: None,
-            avatar_url: Some("https://cdn.example.com/a.png".into()),
-            role: "USER".into(),
-        },
-    })
-    .unwrap();
-    assert_eq!(approved["status"], "approved");
-    assert_eq!(approved["account"]["email"], "user@example.com");
-    assert_eq!(approved["account"]["avatarUrl"], "https://cdn.example.com/a.png");
+fn legacy_device_login_credentials_do_not_parse() {
+    let legacy = serde_json::json!({
+        "accessToken": "a", "refreshToken": "r",
+        "accessTokenExpiresAt": "2026-08-13T00:00:00Z",
+        "refreshTokenExpiresAt": "2026-08-20T00:00:00Z"
+    });
+    assert!(serde_json::from_value::<StoredTokens>(legacy).is_err());
 }
 
 #[test]
@@ -42,6 +39,10 @@ fn server_messages_support_string_and_array_bodies() {
     let list = serde_json::json!({ "message": ["a", "b"] });
     assert_eq!(server_message(&list).as_deref(), Some("a; b"));
     assert_eq!(server_message(&Value::Null), None);
+    let oidc = serde_json::json!({ "error": "invalid_grant", "error_description": "grant expired" });
+    assert_eq!(server_message(&oidc).as_deref(), Some("grant expired"));
+    let bare = serde_json::json!({ "error": "invalid_client" });
+    assert_eq!(server_message(&bare).as_deref(), Some("invalid_client"));
 }
 
 #[test]

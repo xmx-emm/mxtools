@@ -37,7 +37,7 @@ describe('Apex quick preset file groups', () => {
 
     const resolution = groupSource('launch video');
     expect(resolution).toContain('v-model="enable_resolution_preset"');
-    expect(resolution).toContain('v-model="aspect_value"');
+    expect(resolution).toContain('v-model="aspect_toggle_value"');
     expect(resolution).toContain('v-model="lock_axis"');
     expect(resolution).toContain('{{ launch_config_file }} + videoconfig.txt');
   });

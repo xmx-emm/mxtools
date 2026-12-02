@@ -23,9 +23,9 @@ describe('online preset reply continuation', () => {
     await expect(openOnlinePresetComments('c' + 'a'.repeat(24))).rejects.toThrow('opening failed');
   });
 
-  it('exposes a continuation for truncated replies and grants only the preset website path', () => {
-    const dialog = readFileSync(new URL('../../../../src/components/game/apex/preset/ApexOnlinePresetsDialog.vue', import.meta.url), 'utf8');
-    expect(dialog).toMatch(/<button\s+v-if="comment.childrenHasMore === true"[\s\S]*?@click="view_remaining_replies\(preset.id\)"[\s\S]*?remainingRepliesOnWebsite[\s\S]*?<\/button>/);
+  it('loads truncated replies in the app and grants only the preset website path', () => {
+    const panel = readFileSync(new URL('../../../../src/components/game/apex/preset/ApexOnlinePresetsPanel.vue', import.meta.url), 'utf8');
+    expect(panel).toMatch(/<button\s+v-if="comment.childrenHasMore === true"[\s\S]*?@click="load_more_replies\(comment\)"[\s\S]*?loadMoreReplies[\s\S]*?<\/button>/);
     const capability = JSON.parse(readFileSync(new URL('../../../../src-tauri/capabilities/permissions.json', import.meta.url), 'utf8'));
     const urls = capability.permissions.find((entry: {identifier?: string}) => entry.identifier === 'opener:allow-open-url').allow.map((entry: {url: string}) => entry.url);
     expect(urls.filter((url: string) => url.includes('mxtools.0w0.online'))).toEqual(['https://mxtools.0w0.online/presets/*']);

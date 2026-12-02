@@ -8,7 +8,10 @@ export const apexLaunchMessages = {
     },
     ui: {
       rightClickTip: '右键查看',
-      voicePackRequired: '需要应用语音包',
+      rightClickMore: '右键查看更多',
+      voicePackRequired: '需要下载语音包，点击下载',
+      voicePackReady: '语音包已就绪',
+      voicePackManage: '语音包下载与说明',
       widthLabel: '宽:',
       heightLabel: '高:',
       aspectGoalLabel: '目标理想比例',

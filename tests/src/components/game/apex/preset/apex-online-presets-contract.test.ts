@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 
-const dialog = readFileSync(new URL('../../../../../../src/components/game/apex/preset/ApexOnlinePresetsDialog.vue', import.meta.url), 'utf8');
+const panel = readFileSync(new URL('../../../../../../src/components/game/apex/preset/ApexOnlinePresetsPanel.vue', import.meta.url), 'utf8');
 const apexPage = readFileSync(
   new URL('../../../../../../src/pages/game/ApexPage.vue', import.meta.url),
   'utf8',
@@ -13,65 +13,67 @@ const registry = readFileSync(
 
 describe('apex online presets contract', () => {
   it('exposes the toolbar entry without the beta gate or badge', () => {
-    const entry = apexPage.match(/<div class="apex-toolbar-control-slot">\s*<v-btn\s+icon="mdi-cloud-outline"[\s\S]*?<\/div>/);
+    const entry = apexPage.match(/<div class="apex-toolbar-control-slot">\s*<v-btn[^>]*?class="apex-preset-btn apex-cloud-preset-btn"[\s\S]*?icon="mdi-cloud-outline"[\s\S]*?<\/v-btn>/);
     expect(entry, 'online presets toolbar entry').not.toBeNull();
     expect(entry![0]).not.toContain('betaFeaturesEnabled');
     expect(entry![0]).not.toContain('mx-beta-badge');
-    expect(apexPage).toContain('<ApexOnlinePresetsDialog v-model="online_presets_dialog"/>');
+    expect(entry![0]).toContain('@click="open_online_presets"');
+    expect(apexPage).not.toContain('ApexOnlinePresetsDialog');
   });
 
   it('distinguishes an empty search from an empty catalog', () => {
-    expect(dialog).toContain("t('apex.onlinePresets.emptySearch')");
-    expect(dialog).toContain("t('apex.onlinePresets.emptyList')");
-    expect(dialog).toContain('{{ empty_text }}');
+    expect(panel).toContain("t('apex.onlinePresets.emptySearch')");
+    expect(panel).toContain("t('apex.onlinePresets.emptyList')");
+    expect(panel).toContain('{{ empty_text }}');
   });
 
   it('uses anonymous use flow that lands in the existing import preview transaction', () => {
-    expect(dialog).toContain('onlinePresetUse(preset.id)');
-    expect(dialog).toContain('parseApexConfigSnapshot(JSON.stringify(result.payload))');
-    expect(dialog).toContain("await openApexConfigSnapshotWindow('import', undefined, apex_store.launcher_selection_key, JSON.stringify(snapshot))");
+    expect(panel).toContain('onlinePresetUse(preset.id)');
+    expect(panel).toContain('parseApexConfigSnapshot(JSON.stringify(result.payload))');
+    expect(panel).toContain("await openApexConfigSnapshotWindow('import', undefined, apex_store.launcher_selection_key, JSON.stringify(snapshot))");
   });
 
   it('gates publish, comment, and report on the online account state', () => {
-    expect(dialog).toContain('v-if="account"');
-    expect(dialog).toContain("t('apex.onlinePresets.publishNeedLogin')");
-    expect(dialog).toContain("t('apex.onlinePresets.commentNeedLogin')");
-    expect(dialog).toContain('apex_store.build_config_snapshot({');
-    expect(dialog).toContain('buildPublishPayload(current, baseline)');
+    expect(panel).toContain('v-if="account"');
+    expect(panel).toContain("t('apex.onlinePresets.publishLoginAction')");
+    expect(panel).toContain("t('apex.onlinePresets.commentNeedLogin')");
+    expect(panel).toContain('apex_store.build_config_snapshot({');
+    expect(panel).toContain('buildPublishPayload(current, baseline)');
   });
 
   it('supports one-level replies through the server parentId contract', () => {
-    expect(dialog).toContain('function start_reply(comment: OnlinePresetComment)');
-    expect(dialog).toContain("parentId: reply_to_id.value || undefined");
-    expect(dialog).toContain("t('apex.onlinePresets.replyAction')");
-    expect(dialog).toContain("t('apex.onlinePresets.replying')");
+    expect(panel).toContain('function start_reply(comment: OnlinePresetComment, root: OnlinePresetComment = comment)');
+    expect(panel).toContain('reply_to_id.value = root.id;');
+    expect(panel).toContain("parentId: reply_to_id.value || undefined");
+    expect(panel).toContain("t('apex.onlinePresets.replyAction')");
+    expect(panel).toContain("t('apex.onlinePresets.replying', {name: reply_to_name})");
   });
 
-  it('ignores stale list responses when filters or dialog state change', () => {
-    expect(dialog).toContain('let list_generation = 0;');
-    expect(dialog).toContain('let list_request_id = 0;');
-    expect(dialog).toContain('if (generation !== list_generation || request_id !== list_request_id) return;');
-    expect(dialog).toContain('if (request_id === list_request_id) loading.value = false;');
+  it('ignores stale list responses when filters or the view change', () => {
+    expect(panel).toContain('let list_generation = 0;');
+    expect(panel).toContain('let list_request_id = 0;');
+    expect(panel).toContain('if (generation !== list_generation || request_id !== list_request_id) return;');
+    expect(panel).toContain('if (request_id === list_request_id) loading.value = false;');
   });
 
   it('does not attach an older comment response to a newly expanded preset', () => {
-    expect(dialog).toContain('let comments_request_id = 0;');
-    expect(dialog).toContain('if (request_id !== comments_request_id || expanded_id.value !== preset.id) return;');
+    expect(panel).toContain('let comments_request_id = 0;');
+    expect(panel).toContain('if (request_id !== comments_request_id || expanded_id.value !== preset.id) return;');
   });
 
   it('follows the shared segmented toggle contract for sorting', () => {
-    expect(dialog).toMatch(
+    expect(panel).toMatch(
       /v-btn-toggle[\s\S]{0,400}class="game-page-segmented-toggle"[\s\S]{0,400}variant="text"/,
     );
-    expect(dialog).toContain('divided');
-    expect(dialog).toContain('color="primary"');
+    expect(panel).toContain('divided');
+    expect(panel).toContain('color="primary"');
   });
 
   it('only references icons registered in the mdi registry', () => {
     const icons = [
-      ...dialog.matchAll(/(?:icon|prepend-inner-icon|prepend-icon)="(mdi-[a-z0-9-]+)"/g),
+      ...panel.matchAll(/(?:icon|prepend-inner-icon|prepend-icon)="(mdi-[a-z0-9-]+)"/g),
       // Icons chosen in script helpers or ternaries are only visible as string literals.
-      ...dialog.matchAll(/'(mdi-[a-z0-9-]+)'/g),
+      ...panel.matchAll(/'(mdi-[a-z0-9-]+)'/g),
     ].map((match) => match[1]);
     expect(icons.length).toBeGreaterThan(0);
     for (const icon of icons) {

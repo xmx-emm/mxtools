@@ -8,7 +8,10 @@ export const apexLaunchMessages = {
     },
     ui: {
       rightClickTip: 'Right-click for details',
-      voicePackRequired: 'Apply the voice pack first',
+      rightClickMore: 'Right-click for more',
+      voicePackRequired: 'Voice pack required, click to download',
+      voicePackReady: 'Voice pack is ready',
+      voicePackManage: 'Voice pack download and help',
       widthLabel: 'W:',
       heightLabel: 'H:',
       aspectGoalLabel: 'Target aspect ratio',

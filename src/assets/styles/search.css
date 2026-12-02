@@ -13,7 +13,7 @@
   --mx-search-border-hover: rgba(var(--v-theme-on-surface), 0.32);
   --mx-search-border-focus: rgba(var(--v-theme-primary), 0.78);
   --mx-search-focus-ring: rgba(var(--v-theme-primary), 0.14);
-  --mx-search-placeholder: rgba(var(--v-theme-on-surface), 0.56);
+  --mx-search-placeholder: rgba(var(--v-theme-on-surface), 0.38);
   --mx-search-icon: rgba(var(--v-theme-on-surface), 0.58);
 }
 
@@ -90,8 +90,10 @@
   letter-spacing: 0;
 }
 
+.mx-search-field input.v-field__input::placeholder,
 .mx-search-field .v-field__input input::placeholder {
   color: var(--mx-search-placeholder);
+  font-weight: 400;
   opacity: 1;
 }
 

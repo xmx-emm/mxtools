@@ -1,32 +1,15 @@
-/** apex.0w0.online 在线账号（设备码登录） */
+/** account.0w0.online 在线账号（应用内 OIDC 登录窗口） */
 
 export interface OnlineAccount {
+  /** 账号服务的 sub，跨产品稳定 */
   id: string;
-  email: string;
+  email: string | null;
   displayName: string | null;
   /** 账号中心同步的头像地址；前端通过 onlineAuthGetAvatar 取 data URL 显示 */
   avatarUrl?: string | null;
-  role: 'USER' | 'MODERATOR' | 'ADMIN';
 }
 
-export interface OnlineDeviceLoginStart {
-  /** 展示格式 XXXX-XXXX */
-  userCode: string;
-  verificationUri: string;
-  verificationUriComplete: string;
-  expiresIn: number;
-  /** 轮询间隔（秒） */
-  interval: number;
-}
-
-export type OnlineDeviceLoginPoll =
-  | {status: 'pending'}
-  | {status: 'slowDown'}
-  | {status: 'denied'}
-  | {status: 'expired'}
-  | {status: 'approved'; account: OnlineAccount};
-
-/** 在线预设（mxtools.0w0.online /api/v1/presets；账号由 Apex 授权） */
+/** 在线预设（mxtools.0w0.online /api/v1/presets；账号由 account.0w0.online 授权） */
 
 export type OnlinePresetScope = 'launchOptions' | 'videoConfig' | 'gameSettings';
 
@@ -38,9 +21,54 @@ export interface OnlinePresetListItem {
   appVersion: string | null;
   usageCount: number;
   commentCount: number;
+  /** 服务端新增字段；旧服务端缺省时按 0 / false / 1 处理。 */
+  likeCount?: number;
+  liked?: boolean;
+  version?: number;
+  versionNote?: string | null;
+  status?: OnlinePresetStatus;
+  /** 仅作者列表：被管理员下架后不能自行重新上架。 */
+  moderated?: boolean;
   author: {id: string; displayName: string | null} | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type OnlinePresetStatus = 'PUBLISHED' | 'REMOVED';
+
+export interface OnlinePresetVersion {
+  version: number;
+  scopes: OnlinePresetScope[];
+  appVersion: string | null;
+  note: string | null;
+  createdAt: string;
+  current: boolean;
+}
+
+export interface OnlinePresetLikeResult {
+  id: string;
+  liked: boolean;
+  likeCount: number;
+}
+
+export interface OnlinePresetReplyPage {
+  items: OnlinePresetComment[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+/** 预设服务中的账号资料；未同步过资料时只有 id/displayName/role。 */
+export interface OnlinePresetProfile {
+  id: string;
+  displayName: string | null;
+  role?: string;
+  hasEmail?: boolean;
+  notifyReplies?: boolean;
+}
+
+export interface OnlinePresetDetail extends OnlinePresetListItem {
+  /** ApexConfigSnapshot v1 原文 */
+  payload: unknown;
 }
 
 export interface OnlinePresetUseResult {
@@ -57,6 +85,8 @@ export interface OnlinePresetComment {
   parentId: string | null;
   body: string;
   createdAt: string;
+  likeCount?: number;
+  liked?: boolean;
   children?: OnlinePresetComment[];
   childrenHasMore?: boolean;
   childrenNextCursor?: string | null;

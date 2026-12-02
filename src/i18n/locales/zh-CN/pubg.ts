@@ -123,7 +123,6 @@ export const pubgMessages = {
       render: '渲染与画质',
     },
     ui: {
-      validationNotice: '启动项兼容性仍待游戏内验证：参数字符串或引擎说明存在，不代表当前 PUBG 已生效，也不保证提升 FPS。“跳过开场动画”使用目录重命名，与启动参数无关。',
       rightClickTip: '右键查看说明',
       maxMemLabel: '最大内存',
       refreshLabel: '刷新率',

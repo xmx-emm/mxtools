@@ -42,6 +42,25 @@
 只有启动项、画面配置、游戏设置、键位以及配置文件读写回读的全量静态校验全部通过后，才会把
 目标 build 登记为“已适配”；在此之前三个页面均显示“尚未验证适配”。
 
+### 2026-11-30：J40 全量静态校验完成
+
+本机 Steam 已更新到 `v3.0.2.40`，完整构建标识为
+`R5pc_r5-310_J40_CL11775409_FSv31_0_2026_11_18_15_07`（仍为 FSv31_0 分支）。
+只读复核显示 3776 条 ConVar 注册，较 J24 新增 4 条、移除 0 条、字段变化 5 条：
+- 新增 `paks_allow_async_inserts_on_allowed_states`、`reassert_akimbo_state_on_activate`、
+  `valve_relay_id_max_size`（flags 0x2）与 `sv_aimassist_exp`（development-only，0x2002）
+- 4 条 `mtx_recommendations_*` 的 flags 由 0x2 改为 0x2002
+- 内部协议号 `net_protocol_increment` 71 -> 73
+
+以上 9 条均不在产品管理的存储键中；现有控件对应存储键的默认值、范围和 flags 未变化，
+模板默认值（settings 35 个、profile 148 个）、108 条键位、18 个声明启动参数和
+42 个画面序列化字段均与 J24 一致，无需改写产品数据。
+
+退出 Apex 后运行 `npm run test:apex-video-native`，启动项、画面目录、游戏设置目录、
+键位以及配置文件写入、回读、重新打开和重置原生门禁全部通过，共 47/47 项，
+J40 已登记到 `verifiedGameBuilds`。完整 ConVar 快照与变更表见
+`APEX_J40_PARAMETERS.md`。该结论只是静态目录和文件回读证据；EA 端不随本次结果升级。
+
 ### 2026-11-08：J24 全量静态校验完成
 
 在本机 Steam J24（`v3.0.4.24`）上退出 Apex 后运行 `npm run test:apex-video-native`，

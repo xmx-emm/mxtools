@@ -7,6 +7,10 @@ import type {
 
 const DECIMAL_SETTING_VALUE = /^-?\d+(?:\.\d+)?$/;
 const UNSIGNED_INTEGER_SETTING_VALUE = /^\d+$/;
+const APEX_DEFAULT_RETICLE_COLOR_VALUES = new Set([
+  '2147483648 2147483648 2147483648',
+  '2147483648-2147483648-2147483648',
+]);
 
 function fieldOwnsStorageKey(field: ApexGameSettingDefinition, key: string): boolean {
   return field.key === key
@@ -73,8 +77,10 @@ export function isValidApexGameSettingValue(
     }
     if (field.control === 'rgb') {
       if (!value) return true;
+      // The game writes its "default reticle" sentinel with either spaces or
+      // hyphens (current Steam/EA builds use the hyphenated spelling).
       if (file === 'profile' && key === 'reticle_color'
-        && value === '2147483648 2147483648 2147483648') return true;
+        && APEX_DEFAULT_RETICLE_COLOR_VALUES.has(value)) return true;
       const channels = value.split(/\s+/);
       return channels.length === 3 && channels.every(channel => {
         if (!UNSIGNED_INTEGER_SETTING_VALUE.test(channel)) return false;

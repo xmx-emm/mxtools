@@ -690,25 +690,4 @@ onBeforeUnmount(() => {
   min-height: var(--app-control-height-compact);
 }
 
-:deep(.apex-parameter-switch.v-switch--inset .v-switch__track) {
-  height: 18px;
-  min-width: 32px;
-  padding: 0 2px;
-}
-
-:deep(.apex-parameter-switch.v-switch--inset .v-switch__thumb) {
-  height: 14px;
-  width: 14px;
-  transform: scale(calc(10 / 14));
-}
-
-:deep(.apex-parameter-switch.v-switch--inset:not(.v-input--disabled) .v-selection-control:not(.v-selection-control--dirty) .v-switch__thumb) {
-  background-color: rgb(var(--v-theme-primary));
-  color: rgb(var(--v-theme-on-primary));
-}
-
-:deep(.apex-parameter-switch.v-switch--inset .v-selection-control--dirty .v-switch__thumb),
-:deep(.apex-parameter-switch.v-switch--inset .v-switch__thumb--filled) {
-  transform: none;
-}
 </style>

@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 
 const read = (path: string) => readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8');
-const source = read('src/components/settings/OnlineAccountSection.vue');
+const source = read('src/components/settings/OnlineAccountSection.vue') + read('src/composables/useOnlineAccount.ts');
 const commands = read('src/ipc/commands.ts');
 const avatarNative = read('src-tauri/src/online/avatar.rs');
 const authNative = read('src-tauri/src/online/auth.rs');
@@ -14,7 +14,7 @@ describe('online account avatar', () => {
     expect(source).toContain('<v-avatar class="account-avatar"');
     expect(source).toContain('<v-img v-if="avatarSrc" :src="avatarSrc"');
     expect(source).toContain('{{ avatarInitial }}');
-    expect(source).toContain('setAccount(result.account);');
+    expect(source).toContain('setAccount(result);');
     expect(source).toContain('setAccount(null);');
   });
 
@@ -31,7 +31,7 @@ describe('online account avatar', () => {
     expect(avatarNative).toContain('pub async fn online_auth_get_avatar() -> IpcResult<Option<String>>');
     expect(avatarNative).toContain('const MAX_AVATAR_BYTES');
     expect(avatarNative).not.toContain('"image/svg+xml"');
-    expect(authNative).toContain('avatar::remember_avatar_url(account.avatar_url.as_deref());');
+    expect(authNative).toContain('avatar::remember_avatar_url(tokens.account.avatar_url.as_deref());');
     expect(authNative).toContain('avatar::remember_avatar_url(None);');
     expect(lib).toContain('            online_auth_get_avatar,');
     expect(tauriConf).not.toContain('apex.0w0.online/avatar');

@@ -6,6 +6,7 @@ import i18n from '@/i18n/i18n.ts';
 import {prepareSnapshotWindow, SNAPSHOT_WINDOW_PROBE} from '@/utils/game/apex_snapshot_window.ts';
 import {
   emitApexLaunchRepairAccount,
+  emitApexOnlinePresetsAccount,
   emitApexQuickPresetAccount,
 } from '@/utils/game/apex_config_events.ts';
 
@@ -89,9 +90,13 @@ async function openWebWindow(route: string, options?: OpenWebWindowOptions) {
   const webview = new WebviewWindow(windowName, {
     url: `#/${route}`, // 对应 Vue Router 的路径(Hash 模式加 #)
     title: title || route,
-    width: options?.width || (route === 'about' ? 750 : 600),
-    height: options?.height || (route === 'about' ? 600 : 400),
+    width: options?.width || 600,
+    height: options?.height || 400,
+    // Frameless windows round their own corners in CSS on Windows 10.
+    ...(options?.decorations === false ? {transparent: true} : {}),
     ...options,
+    // Secondary windows reveal themselves from App.vue after the first paint.
+    visible: false,
   });
   const creation = waitForWindowCreated(webview, route);
   pendingWindowCreates.set(windowName, creation);
@@ -102,12 +107,13 @@ async function openWebWindow(route: string, options?: OpenWebWindowOptions) {
       pendingWindowCreates.delete(windowName);
     }
   }
-  await activateWebWindow(webview, route, options);
-}
-
-function openAboutWindow() {
-  openWebWindow('about', { height: 600, title: '关于' }).then(() => {
-  });
+  // The page reveals itself after its first paint; this only guards
+  // against a page that never reports ready.
+  setTimeout(() => {
+    void webview.isVisible()
+      .then(visible => (visible ? undefined : activateWebWindow(webview, route, options)))
+      .catch(() => undefined);
+  }, 3000);
 }
 
 async function openApexQuickPresetWindow(accountKey: string | null = null) {
@@ -118,10 +124,28 @@ async function openApexQuickPresetWindow(accountKey: string | null = null) {
     height: 760,
     title: String(i18n.global.t('apexQuickPreset.title')),
     decorations: false,
+    minimizable: false,
     center: true,
     preventOverflow: true,
   });
   await emitApexQuickPresetAccount(accountKey).catch(() => undefined);
+}
+
+/** 在线预设独立窗口；账号用于「使用」时的导入预览与发布时读取当前配置。 */
+async function openApexOnlinePresetsWindow(accountKey: string | null = null) {
+  const query = accountKey ? `?account=${encodeURIComponent(accountKey)}` : '';
+  await openWebWindow('apex-online-presets', {
+    url: `#/apex-online-presets${query}`,
+    width: 820,
+    height: 780,
+    minWidth: 640,
+    minHeight: 520,
+    title: String(i18n.global.t('apex.onlinePresets.dialogTitle')),
+    decorations: false,
+    center: true,
+    preventOverflow: true,
+  });
+  await emitApexOnlinePresetsAccount(accountKey).catch(() => undefined);
 }
 
 async function openApexConfigSnapshotWindow(kind: 'import' | 'export', path?: string, account?: string | null, snapshot?: string) {
@@ -230,8 +254,8 @@ async function openRepairToolWindow(
 
 export {
   openWebWindow,
-  openAboutWindow,
   openApexQuickPresetWindow,
+  openApexOnlinePresetsWindow,
   openApexConfigSnapshotWindow,
   openRepairToolWindow,
 };

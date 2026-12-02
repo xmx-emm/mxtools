@@ -4,6 +4,7 @@ import {convertFileSrc} from '@tauri-apps/api/core';
 import {useI18n} from 'vue-i18n';
 import {useToast} from 'vue-toastification';
 import EAIcon from '@/components/icons/EAIcon.vue';
+import LauncherAccountTrigger from '@/components/game/common/LauncherAccountTrigger.vue';
 import {useApexStore} from '@/stores/game/apex.ts';
 import type {ApexLauncherAccount} from '@/types/apex.ts';
 import {steamAvatarUrl} from '@/utils/game/steam.ts';
@@ -129,12 +130,9 @@ async function selectAccount(acc: ApexLauncherAccount) {
         </template>
         <v-list-item-title class="d-flex align-center flex-wrap ga-1">
           <span>{{ acc.user.name }}</span>
-          <v-icon
-            v-if="acc.kind === 'steam'"
-            icon="mdi-steam"
-            size="small"
-            color="primary"
-          />
+          <span v-if="acc.kind === 'steam'" class="launcher-steam-mark" aria-hidden="true">
+            <v-icon icon="mdi-steam" size="10" />
+          </span>
           <EAIcon v-else :size="14" />
         </v-list-item-title>
         <v-list-item-subtitle>{{ acc.user.id }}</v-list-item-subtitle>
@@ -145,88 +143,28 @@ async function selectAccount(acc: ApexLauncherAccount) {
       </v-list-item>
     </v-list>
     <template v-slot:activator="{ props }">
-      <div class="d-flex align-end justify-start launcher-user-trigger">
-        <v-btn
-          icon
-          v-bind="props"
-          :title="apex_store.active_apex_account?.user.name ?? t('apex.noLauncherAccount')"
-          :aria-label="apex_store.active_apex_account?.user.name ?? t('apex.noLauncherAccount')"
-        >
-          <v-avatar size="large">
-            <v-img
-              v-if="activeAvatarSrc"
-              :src="activeAvatarSrc"
-              cover
-              alt=""
-            />
-            <v-icon
-              v-else-if="apex_store.active_apex_account?.kind === 'steam'"
-              icon="mdi-steam"
-            />
-            <EAIcon
-              v-else-if="apex_store.active_apex_account?.kind === 'ea'"
-              :size="100"
-            />
-            <v-icon v-else icon="mdi-account" />
-          </v-avatar>
-        </v-btn>
-        <div class="launcher-user-text">
-          <span :title="accountDetailTitle" class="d-inline-flex align-center ga-1">
-            <v-icon
-              v-if="apex_store.active_apex_account?.kind === 'steam'"
-              icon="mdi-steam"
-              size="small"
-              color="primary"
-            />
-            <EAIcon
-              v-else-if="apex_store.active_apex_account?.kind === 'ea'"
-              :size="16"
-            />
-            <v-icon
-              v-else
-              icon="mdi-account-question"
-              size="small"
-              color="medium-emphasis"
-            />
-          </span>
-          <div
-            v-bind="props"
-            class="launcher-user-name text-body-2"
-            :class="{'launcher-user-name--empty': !apex_store.active_apex_account}"
-          >
-            {{ apex_store.active_apex_account?.user.name ?? t('apex.noLauncherAccount') }}
-          </div>
-        </div>
-      </div>
+      <LauncherAccountTrigger
+        v-bind="props"
+        :name="apex_store.active_apex_account?.user.name ?? null"
+        :avatar-src="activeAvatarSrc"
+        :kind="apex_store.active_apex_account?.kind ?? null"
+        :empty-text="t('apex.noLauncherAccount')"
+        :detail-title="accountDetailTitle"
+      />
     </template>
   </v-menu>
 </template>
 
 <style scoped>
-.launcher-user-trigger {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.launcher-user-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  margin-inline-start: 8px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.launcher-user-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
-}
-
-.launcher-user-name--empty {
-  color: rgba(var(--v-theme-on-surface), 0.55);
-  font-size: 0.75rem !important;
+/* Steam 标记与 EA 图标同为 14px 品牌色圆形底 + 白色图形，两种平台视觉一致。 */
+.launcher-steam-mark {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #1b2838;
+  color: #ffffff;
 }
 </style>

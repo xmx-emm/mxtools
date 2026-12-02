@@ -72,7 +72,6 @@ const catalogGroups: readonly CatalogGroup[] = [
         icon: 'mdi-auto-fix',
         nameKey: 'appRepair.targets.apexLaunch',
         descriptionKey: 'appRepair.catalog.apexLaunchDescription',
-        beta: true,
       },
     ],
   },
@@ -759,15 +758,13 @@ async function repairIconCache() {
 }
 
 .repair-catalog-group + .repair-catalog-group {
-  margin-top: var(--app-space-6);
-  padding-top: 21px;
-  border-top: 1px solid var(--app-border);
+  margin-top: 16px;
 }
 
 .repair-catalog-group__header {
   display: flex;
   align-items: flex-start;
-  padding: 0 2px 12px;
+  padding: 0 2px 10px;
 }
 
 .repair-catalog-group__header h2 {
@@ -786,8 +783,11 @@ async function repairIconCache() {
 }
 
 .repair-catalog-list {
-  border-top: 1px solid var(--app-border);
-  border-bottom: 1px solid var(--app-border);
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-lg);
+  background: var(--app-layer-raised);
+  box-shadow: var(--app-shadow-sm);
 }
 
 .repair-catalog-item {
@@ -796,9 +796,9 @@ async function repairIconCache() {
   align-items: center;
   width: 100%;
   min-width: 0;
-  min-height: 88px;
+  min-height: 72px;
   gap: 14px;
-  padding: 12px 8px;
+  padding: 12px 16px;
   color: inherit;
   border: 0;
   border-radius: 0;

@@ -3,6 +3,9 @@ import {
   aspectResolutionTable,
   ASPECT_LETTERBOX_MIN_DEFAULT,
   closestAspectPresetValue,
+  findAspectPresetByValue,
+  formatAspectRatio,
+  normalizeCustomAspectValue,
   FPS_CAP_MAX,
   FPS_CAP_MIN,
   graphicsQualityPresets,
@@ -69,7 +72,10 @@ export function resolveQuickPresetInitialAspectValue(
   screenAspect: number,
 ): number | null {
   if (hasLetterboxAspect) {
-    return closestAspectPresetValue(configuredAspect);
+    // 预设值或合法的自定义比例原样保留，只有越界值才贴靠最近的预设。
+    return findAspectPresetByValue(configuredAspect)?.aspectValue
+      ?? normalizeCustomAspectValue(configuredAspect)
+      ?? closestAspectPresetValue(configuredAspect);
   }
   return matchScreenAspectPresetValue(screenAspect);
 }
@@ -122,19 +128,7 @@ export function buildVideoResolutionValues(width: number, height: number): Recor
 }
 
 export function formatAspectRatioLabel(aspectValue: number): string {
-  const preset = [
-    { v: 1, t: '1:1' },
-    { v: 2, t: '2:1' },
-    { v: 1.3333, t: '4:3' },
-    { v: 1.25, t: '5:4' },
-    { v: 1.5, t: '3:2' },
-    { v: 1.6, t: '16:10' },
-    { v: 1.7778, t: '16:9' },
-    { v: 2.3333, t: '21:9' },
-    { v: 3.5556, t: '32:9' },
-  ].find((p) => Math.abs(p.v - aspectValue) < 0.001);
-  const ratioText = preset?.t ?? aspectValue.toFixed(2);
-  return `${ratioText} (${aspectValue.toFixed(4)})`;
+  return `${formatAspectRatio(aspectValue)} (${aspectValue.toFixed(4)})`;
 }
 
 export function buildQuickPresetPreview(

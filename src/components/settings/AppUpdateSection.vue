@@ -31,7 +31,6 @@ async function install() {
 <template>
   <section class="app-section settings-section">
     <header class="settings-section-header">
-      <span class="settings-section-icon"><v-icon icon="mdi-download" size="18"/></span>
       <div>
         <h2>{{ t('updates.title') }}</h2>
         <p role="status">{{ t('updates.' + status) }}</p>
@@ -68,23 +67,8 @@ async function install() {
 </template>
 
 <style scoped>
-.settings-section { overflow: hidden; }
-.settings-section-header { display: flex; align-items: flex-start; gap: 11px; padding: 17px 18px 14px; }
-.settings-section-header > div { min-width: 0; }
-.settings-section-icon {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px;
-  color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.09);
-}
-.settings-section-header h2 { margin: 0; font-size: 13px; font-weight: 680; }
-.settings-section-header p { margin: 3px 0 0; color: rgba(var(--v-theme-on-surface), 0.5); font-size: 10px; line-height: 1.5; }
-.update-version { margin-left: auto; color: rgba(var(--v-theme-on-surface), 0.5); font-size: 10px; }
-.settings-rows { border-top: 1px solid var(--app-border); }
-.setting-row { display: flex; align-items: center; justify-content: space-between; min-height: 60px; gap: 20px; padding: 10px 18px; }
-.setting-row > span { min-width: 0; }
-.setting-row strong { font-size: 11px; font-weight: 620; }
-.setting-row :deep(.v-switch) { flex: 0 0 auto; }
-.update-details { padding: 0 18px 18px; font-size: 11px; line-height: 1.5; }
+.update-version { margin-left: auto; color: rgba(var(--v-theme-on-surface), 0.6); font-size: 12px; font-variant-numeric: tabular-nums; }
+.update-details { padding: 0 16px 16px; font-size: 12px; line-height: 1.5; }
 .update-details p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .update-notes { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; font:inherit; font-size:12px; }
 .update-actions { display:flex; flex-wrap:wrap; gap:8px; }

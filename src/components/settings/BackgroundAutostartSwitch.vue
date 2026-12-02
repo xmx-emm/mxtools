@@ -77,14 +77,14 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 60px;
-  gap: 20px;
-  padding: 10px 18px;
+  min-height: 48px;
+  gap: 16px;
+  padding: 8px 16px;
 }
-.background-autostart__copy { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
+.background-autostart__copy { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .background-autostart__details { display: flex; flex-direction: column; gap: 2px; }
-.background-autostart strong { font-size: 11px; font-weight: 620; }
-.background-autostart small { color: rgba(var(--v-theme-on-surface), .46); font-size: 9px; line-height: 1.4; }
+.background-autostart strong { font-size: 13px; font-weight: 500; }
+.background-autostart small { color: rgba(var(--v-theme-on-surface), .6); font-size: 12px; line-height: 1.45; }
 .background-autostart :deep(.v-switch) { flex: 0 0 auto; }
 .background-autostart--compact { min-height: 52px; padding: 8px 0; }
 </style>

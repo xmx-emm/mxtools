@@ -163,11 +163,6 @@ pub fn set_tray_beta_features<R: Runtime>(
 
 pub fn handle_close_requested<R: Runtime>(window: &tauri::Window<R>, api: &tauri::CloseRequestApi) {
     let label = window.label();
-    if label == "about-window" {
-        api.prevent_close();
-        let _ = window.hide();
-        return;
-    }
     if label != "main" {
         return;
     }

@@ -36,8 +36,25 @@ const ACTION_ORDER: &[&str] = &[
     "clear_nvidia_shader_cache",
     "remove_stale_eac_driver",
     "repair_eac",
+    "repair_ea_anticheat",
     "repair_windows_components",
 ];
+
+/// Apex 主程序与两代反作弊的保护启动器进程。
+const APEX_PROCESS_NAMES: &[&str] = &[
+    "r5apex.exe",
+    "r5apex_dx12.exe",
+    "start_protected_game.exe",
+    "eaanticheat.gameservicelauncher.exe",
+];
+
+/// EA Javelin（EA AntiCheat）安装目录内的组件文件。
+const EA_ANTICHEAT_INSTALLER: &str = "EAAntiCheat.Installer.exe";
+const EA_ANTICHEAT_CONFIG: &str = "EAAntiCheat.cfg";
+const EA_ANTICHEAT_LAUNCHER: &str = "EAAntiCheat.GameServiceLauncher.exe";
+
+/// 崩溃记录只统计近 14 天内的文件，避免旧崩溃长期误报。
+const RECENT_CRASH_WINDOW_SECS: u64 = 14 * 24 * 60 * 60;
 
 const CONFLICT_PROCESS_NAMES: &[&str] = &[
     "discord.exe",
@@ -418,8 +435,35 @@ mod windows_impl {
         parse_eac_product_id(&text)
     }
 
+    fn has_javelin_files(root: &Path) -> bool {
+        [
+            EA_ANTICHEAT_INSTALLER,
+            EA_ANTICHEAT_CONFIG,
+            EA_ANTICHEAT_LAUNCHER,
+        ]
+        .iter()
+        .any(|name| root.join(name).is_file())
+    }
+
+    fn ea_anticheat_service_binary_present() -> bool {
+        std::env::var_os("ProgramFiles")
+            .map(PathBuf::from)
+            .map(|root| {
+                root.join("EA")
+                    .join("AC")
+                    .join("EAAntiCheat.GameService.exe")
+                    .is_file()
+            })
+            .unwrap_or(false)
+    }
+
     fn eac_service_state() -> &'static str {
-        for service in ["EasyAntiCheat_EOS", "EasyAntiCheat"] {
+        service_state(&["EasyAntiCheat_EOS", "EasyAntiCheat"])
+    }
+
+    /// 查询服务是否已注册；按需启动的反作弊服务平时处于 STOPPED 属于正常状态。
+    fn service_state(services: &[&str]) -> &'static str {
+        for service in services {
             let Ok(output) = Command::new("sc.exe")
                 .with_hidden_window()
                 .args(["query", service])
@@ -576,7 +620,7 @@ mod windows_impl {
                         "close_launcher",
                         false,
                         false,
-                        true,
+                        false,
                     ));
                 }
                 ApexLaunchRepairCheckResult::new(
@@ -601,8 +645,7 @@ mod windows_impl {
 
     fn check_processes(target: &ApexLaunchRepairTarget) -> ApexLaunchRepairCheckResult {
         let launcher = target.launcher().expect("validated target");
-        let apex_processes =
-            matching_processes(&["r5apex.exe", "r5apex_dx12.exe", "start_protected_game.exe"]);
+        let apex_processes = matching_processes(APEX_PROCESS_NAMES);
         let launcher_running = !matching_processes(launcher_processes(launcher)).is_empty();
         let mut actions = Vec::new();
         if !apex_processes.is_empty() {
@@ -677,6 +720,18 @@ mod windows_impl {
             );
         };
         let setup = find_eac_setup(&root);
+        match detect_anti_cheat_kind(has_javelin_files(&root), setup.is_some()) {
+            Some(AntiCheatKind::Javelin) => return check_javelin(&root),
+            Some(AntiCheatKind::Eac) => {}
+            None => {
+                return ApexLaunchRepairCheckResult::new(
+                    "anti_cheat",
+                    ApexLaunchRepairCheckStatus::Warning,
+                    "setupMissing",
+                )
+                .with_actions(vec![ApexLaunchRepairAction::external("open_game_repair")]);
+            }
+        }
         let product_id = eac_product_id(&root);
         let service_state = eac_service_state();
         let logs = eac_log_text();
@@ -738,15 +793,74 @@ mod windows_impl {
         )
         .with_param("driverCount", drivers.len() as u64)
         .with_param("serviceState", service_state)
+        .with_param("kind", AntiCheatKind::Eac.as_str())
         .with_actions(actions)
     }
 
-    fn check_crash_logs(target: &ApexLaunchRepairTarget) -> ApexLaunchRepairCheckResult {
-        let document_log = std::env::var_os("USERPROFILE")
+    fn check_javelin(root: &Path) -> ApexLaunchRepairCheckResult {
+        let installer = root.join(EA_ANTICHEAT_INSTALLER).is_file();
+        let config = root.join(EA_ANTICHEAT_CONFIG).is_file();
+        let service_state = service_state(&["EAAntiCheatService"]);
+        let service_binary = ea_anticheat_service_binary_present();
+        let mut actions = Vec::new();
+        if installer && config {
+            actions.push(ApexLaunchRepairAction::batch(
+                "repair_ea_anticheat",
+                true,
+                false,
+                service_state == "missing" || !service_binary,
+            ));
+        }
+        actions.push(ApexLaunchRepairAction::external("open_game_repair"));
+        let detail = if !installer || !config {
+            "javelinFilesMissing"
+        } else if service_state == "missing" || !service_binary {
+            "javelinServiceMissing"
+        } else {
+            "javelinHealthy"
+        };
+        ApexLaunchRepairCheckResult::new(
+            "anti_cheat",
+            if detail == "javelinHealthy" {
+                ApexLaunchRepairCheckStatus::Pass
+            } else {
+                ApexLaunchRepairCheckStatus::Warning
+            },
+            detail,
+        )
+        .with_param("kind", AntiCheatKind::Javelin.as_str())
+        .with_param("serviceState", service_state)
+        .with_param("path", root.to_string_lossy().to_string())
+        .with_actions(actions)
+    }
+
+    /// 当前用户的“文档”目录；用户可能把它迁移到其他盘或 OneDrive。
+    fn documents_dir() -> Option<PathBuf> {
+        winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders")
+            .ok()
+            .and_then(|key| key.get_value::<String, _>("Personal").ok())
             .map(PathBuf::from)
-            .map(|path| path.join("Documents").join("apex_crash.txt"));
+            .filter(|path| path.is_dir())
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(PathBuf::from)
+                    .map(|path| path.join("Documents"))
+            })
+    }
+
+    fn is_recent_file(path: &Path) -> bool {
+        fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .map(|modified| is_recent_modification(modified, SystemTime::now()))
+            .unwrap_or(false)
+    }
+
+    fn check_crash_logs(target: &ApexLaunchRepairTarget) -> ApexLaunchRepairCheckResult {
+        let document_log = documents_dir().map(|path| path.join("apex_crash.txt"));
         let crash_text = document_log
             .as_ref()
+            .filter(|path| is_recent_file(path))
             .map(|path| tail_text(path, 256 * 1024))
             .unwrap_or_default();
         let signature = classify_crash_log(&crash_text);
@@ -757,7 +871,7 @@ mod windows_impl {
             .map(|entries| {
                 entries
                     .flatten()
-                    .filter(|entry| entry.path().is_file())
+                    .filter(|entry| entry.path().is_file() && is_recent_file(&entry.path()))
                     .count()
             })
             .unwrap_or(0);
@@ -779,19 +893,8 @@ mod windows_impl {
                 false,
             ));
         }
-        ApexLaunchRepairCheckResult::new(
-            "crash_logs",
-            if crash_text.is_empty() && dump_count == 0 {
-                ApexLaunchRepairCheckStatus::Info
-            } else {
-                ApexLaunchRepairCheckStatus::Warning
-            },
-            if crash_text.is_empty() && dump_count == 0 {
-                "none"
-            } else {
-                signature
-            },
-        )
+        let (status, detail) = crash_log_outcome(!crash_text.is_empty(), dump_count, signature);
+        ApexLaunchRepairCheckResult::new("crash_logs", status, detail)
         .with_param("dumpCount", dump_count as u64)
         .with_param(
             "logPath",
@@ -941,15 +1044,20 @@ mod windows_impl {
                 false,
             ));
         }
+        let detail = if actions.is_empty() {
+            "empty"
+        } else {
+            "available"
+        };
         actions.push(ApexLaunchRepairAction::external("open_gpu_vendor_help"));
         ApexLaunchRepairCheckResult::new(
             "shader_cache",
-            ApexLaunchRepairCheckStatus::Info,
-            if actions.is_empty() {
-                "empty"
+            if detail == "empty" {
+                ApexLaunchRepairCheckStatus::Pass
             } else {
-                "available"
+                ApexLaunchRepairCheckStatus::Info
             },
+            detail,
         )
         .with_param("directxBytes", directx_bytes)
         .with_param("nvidiaBytes", nvidia_bytes)
@@ -1078,19 +1186,22 @@ mod windows_impl {
 
     fn kill_processes(names: &[&str]) -> Result<Vec<String>, String> {
         let found = matching_processes(names);
+        let mut failed = false;
         for name in &found {
-            let output = Command::new("taskkill.exe")
+            // 逐个结束；某个进程已自行退出或结束失败时继续处理其余进程。
+            let succeeded = Command::new("taskkill.exe")
                 .with_hidden_window()
                 .args(["/F", "/T", "/IM", name])
                 .output()
-                .map_err(|error| error.to_string())?;
-            if !output.status.success() {
-                let error = decode_process_output(&output.stderr);
-                return Err(if error.is_empty() {
-                    decode_process_output(&output.stdout)
-                } else {
-                    error
-                });
+                .map(|output| output.status.success())
+                .unwrap_or(false);
+            failed |= !succeeded;
+        }
+        if failed {
+            let targets = found.iter().map(String::as_str).collect::<Vec<_>>();
+            let remaining = matching_processes(&targets);
+            if !remaining.is_empty() {
+                return Err("process_still_running".to_string());
             }
         }
         Ok(found)
@@ -1111,9 +1222,7 @@ mod windows_impl {
         action: &str,
     ) -> Result<Vec<String>, String> {
         match action {
-            "close_apex" => {
-                kill_processes(&["r5apex.exe", "r5apex_dx12.exe", "start_protected_game.exe"])
-            }
+            "close_apex" => kill_processes(APEX_PROCESS_NAMES),
             "close_launcher" => kill_processes(launcher_processes(target.launcher()?)),
             "close_conflicting_apps" => kill_processes(CONFLICT_PROCESS_NAMES),
             "clear_apex_pso_cache" => {
@@ -1174,10 +1283,6 @@ mod windows_impl {
         }
     }
 
-    fn quote_command_path(path: &Path) -> String {
-        format!("\"{}\"", path.to_string_lossy().replace('"', ""))
-    }
-
     pub(super) fn driver_removal_command(driver: &Path, backup: &Path) -> String {
         format!(
             "copy /Y {} {} >NUL && (del /F /Q {} || (copy /Y {} {} >NUL & exit /B 1))",
@@ -1206,6 +1311,20 @@ mod windows_impl {
                         product_id
                     )],
                     vec![setup.to_string_lossy().to_string()],
+                ))
+            }
+            "repair_ea_anticheat" => {
+                let root = install_root(target)?;
+                let installer = root.join(EA_ANTICHEAT_INSTALLER);
+                if !installer.is_file() {
+                    return Err("ea_anticheat_installer_missing".to_string());
+                }
+                if !root.join(EA_ANTICHEAT_CONFIG).is_file() {
+                    return Err("ea_anticheat_config_missing".to_string());
+                }
+                Ok((
+                    ea_anticheat_repair_commands(&root),
+                    vec![installer.to_string_lossy().to_string()],
                 ))
             }
             "remove_stale_eac_driver" => {
@@ -1256,6 +1375,7 @@ mod windows_impl {
         let admin_ids = [
             "remove_stale_eac_driver",
             "repair_eac",
+            "repair_ea_anticheat",
             "repair_windows_components",
         ];
         let mut results = Vec::new();
@@ -1311,6 +1431,73 @@ mod windows_impl {
                 .unwrap_or(usize::MAX)
         });
         results
+    }
+}
+
+fn quote_command_path(path: &Path) -> String {
+    format!("\"{}\"", path.to_string_lossy().replace('"', ""))
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+enum AntiCheatKind {
+    /// EA Javelin（EA AntiCheat），Steam 版已切换到此方案。
+    Javelin,
+    /// Easy Anti-Cheat（EOS），旧版本或尚未切换的 EA App 安装。
+    Eac,
+}
+
+impl AntiCheatKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Javelin => "javelin",
+            Self::Eac => "eac",
+        }
+    }
+}
+
+/// 按安装目录内实际存在的组件判断反作弊方案；两者并存时以 Javelin 为准，
+/// 因为游戏已由 Javelin 的 GameServiceLauncher 启动，残留 EAC 文件不再生效。
+fn detect_anti_cheat_kind(has_javelin_files: bool, has_eac_setup: bool) -> Option<AntiCheatKind> {
+    if has_javelin_files {
+        Some(AntiCheatKind::Javelin)
+    } else if has_eac_setup {
+        Some(AntiCheatKind::Eac)
+    } else {
+        None
+    }
+}
+
+/// 与 Steam 安装脚本相同的 Javelin 安装参数；先切换到游戏目录以读取同目录的
+/// `EAAntiCheat.cfg`，重新安装即修复 `EAAntiCheatService` 与服务文件。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn ea_anticheat_repair_commands(install_root: &Path) -> Vec<String> {
+    vec![
+        format!("cd /d {}", quote_command_path(install_root)),
+        format!(
+            "{} --noui --install --read-cfg",
+            quote_command_path(&install_root.join(EA_ANTICHEAT_INSTALLER))
+        ),
+    ]
+}
+
+fn is_recent_modification(modified: SystemTime, now: SystemTime) -> bool {
+    match now.duration_since(modified) {
+        Ok(age) => age.as_secs() <= RECENT_CRASH_WINDOW_SECS,
+        // 修改时间晚于当前时间（时钟回拨等）时视为近期记录。
+        Err(_) => true,
+    }
+}
+
+/// 崩溃记录检查的状态与详情码：只有转储没有文本时不能复用 "none"。
+fn crash_log_outcome(
+    has_crash_text: bool,
+    dump_count: usize,
+    signature: &'static str,
+) -> (ApexLaunchRepairCheckStatus, &'static str) {
+    match (has_crash_text, dump_count) {
+        (false, 0) => (ApexLaunchRepairCheckStatus::Info, "none"),
+        (false, _) => (ApexLaunchRepairCheckStatus::Warning, "dumpsOnly"),
+        (true, _) => (ApexLaunchRepairCheckStatus::Warning, signature),
     }
 }
 
@@ -1521,4 +1708,9 @@ mod tests {
         assert!(first_copy < delete && delete < rollback_copy);
         assert!(command.ends_with("exit /B 1))"));
     }
+
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/rust/src-tauri/game/apex_launch_repair_anti_cheat.rs"
+    ));
 }

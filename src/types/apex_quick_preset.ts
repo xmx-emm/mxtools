@@ -9,8 +9,10 @@ export interface PrimaryDisplayInfo {
 export type ResolutionLockAxis = 'width' | 'height';
 
 export interface ApexAspectPreset {
-  /** i18n key */
+  /** 语言无关的显示文本，如 "16:9" */
   label: string;
+  width: number;
+  height: number;
   aspectValue: number;
 }
 

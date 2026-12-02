@@ -4,7 +4,7 @@ import {WebviewWindow} from '@tauri-apps/api/webviewWindow';
 import {TauriEvent} from '@tauri-apps/api/event';
 import {computed, onMounted, onUnmounted, ref} from 'vue';
 import {useI18n} from 'vue-i18n';
-import {useRoute} from 'vue-router';
+import {useRoute, useRouter} from 'vue-router';
 import {tools} from '@/router.ts';
 import {useStateStore} from '@/stores/state.ts';
 import {createRafScheduler} from '@/utils/raf.ts';
@@ -22,8 +22,10 @@ const props = withDefaults(
     showCommandPalette?: boolean;
     /** Critical writes may temporarily prevent the window from being closed. */
     closeDisabled?: boolean;
+    /** Tool windows that should not be minimized hide the minimize button. */
+    minimizable?: boolean;
   }>(),
-  {title: '', showCommandPalette: false, closeDisabled: false},
+  {title: '', showCommandPalette: false, closeDisabled: false, minimizable: true},
 );
 const emit = defineEmits<{(event: 'open-command-palette'): void}>();
 
@@ -32,6 +34,13 @@ const state = useStateStore();
 const {t} = useI18n();
 const appName = computed(() => t('about.appName'));
 const route = useRoute();
+const router = useRouter();
+const homeTitle = computed(() => t('dashboard.title'));
+
+/** 主窗口左上角图标即“回到主页”；独立工具窗口没有路由主页，保持纯装饰。 */
+function goHome() {
+  if (route.path !== '/dashboard') void router.push('/dashboard');
+}
 
 const routeTitle = computed(() => {
   if (route.path === '/dashboard') return t('dashboard.title');
@@ -106,7 +115,17 @@ onUnmounted(() => {
 <template>
   <v-system-bar window data-tauri-drag-region="true" class="app-title-bar">
     <div class="title-bar-brand" data-tauri-drag-region="true">
-      <span class="title-bar-app-mark" data-tauri-drag-region="true">
+      <button
+        v-if="props.showCommandPalette"
+        type="button"
+        class="title-bar-app-mark title-bar-home"
+        :aria-label="homeTitle"
+        :title="homeTitle"
+        @click="goHome"
+      >
+        <img class="title-bar-app-icon" :src="appIconUrl" alt="" draggable="false"/>
+      </button>
+      <span v-else class="title-bar-app-mark" data-tauri-drag-region="true">
         <img
           class="title-bar-app-icon"
           :src="appIconUrl"
@@ -144,6 +163,7 @@ onUnmounted(() => {
     </span>
     <div class="title-bar-actions">
       <button
+        v-if="props.minimizable"
         type="button"
         class="title-bar-btn"
         :aria-label="t('common.minimize')"
@@ -212,6 +232,26 @@ onUnmounted(() => {
   border-radius: 7px;
   background: rgba(var(--v-theme-primary), 0.08);
   pointer-events: none;
+}
+
+.title-bar-home {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  transition: background-color var(--app-motion-fast) var(--app-ease-standard);
+}
+
+.title-bar-home:hover {
+  background: rgba(var(--v-theme-primary), 0.18);
+}
+
+.title-bar-home:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 1px;
 }
 
 .title-bar-app-icon {

@@ -74,3 +74,25 @@ export function listenApexLaunchRepairAccount(
     });
   });
 }
+
+export const APEX_ONLINE_PRESETS_ACCOUNT_EVENT = 'mx-apex-online-presets-account';
+
+export interface ApexOnlinePresetsAccountPayload {
+  accountKey: string | null
+}
+
+export function emitApexOnlinePresetsAccount(accountKey: string | null): Promise<void> {
+  return emit(APEX_ONLINE_PRESETS_ACCOUNT_EVENT, {
+    accountKey,
+  } satisfies ApexOnlinePresetsAccountPayload);
+}
+
+export function listenApexOnlinePresetsAccount(
+  handler: (payload: ApexOnlinePresetsAccountPayload) => void | Promise<void>,
+): Promise<UnlistenFn> {
+  return listen<ApexOnlinePresetsAccountPayload>(APEX_ONLINE_PRESETS_ACCOUNT_EVENT, event => {
+    void Promise.resolve(handler(event.payload)).catch(error => {
+      console.warn('synchronize Apex online presets account failed', error);
+    });
+  });
+}

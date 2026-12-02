@@ -85,7 +85,11 @@ export function buildPublishPayload(current: ApexConfigSnapshot, baseline: ApexC
       }));
     const settings = strip('settings', diff.gameSettings.settings);
     const profile = strip('profile', diff.gameSettings.profile);
-    const bindings = diff.gameSettings.bindings;
+    // Runtime bindings also carry UI fields (`id`, `editable`); the wire format
+    // and the online service accept only the snapshot fields.
+    const bindings = diff.gameSettings.bindings?.map(({input, command, context, heldCommand, occurrence}) => ({
+      input, command, context, occurrence, ...(heldCommand != null ? {heldCommand} : {}),
+    }));
     if (Object.keys(settings).length || Object.keys(profile).length || bindings?.length) {
       snapshot.gameSettings = {settings, profile,
         ...(bindings?.length ? {bindings, ...(diff.gameSettings.bindingsMode ? {bindingsMode: diff.gameSettings.bindingsMode} : {})} : {})};

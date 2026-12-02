@@ -51,10 +51,9 @@ describe('Apex launch repair state and contracts', () => {
     expect(pageSource).toContain('await apexStore.reset_apex_to_defaults()');
   });
 
-  it('places the repair icon before the quick-preset button', () => {
-    expect(apexPageSource.indexOf('mdi-auto-fix')).toBeGreaterThan(-1);
-    expect(apexPageSource.indexOf('mdi-auto-fix')).toBeLessThan(
-      apexPageSource.indexOf('mdi-lightning-bolt-outline'),
+  it('places the repair icon after the quick-preset button, at the end of the toolbar', () => {
+    expect(apexPageSource.indexOf('mdi-hammer-wrench')).toBeGreaterThan(
+      apexPageSource.indexOf('icon="mdi-lightning-bolt"'),
     );
   });
 

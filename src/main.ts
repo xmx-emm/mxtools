@@ -1,4 +1,4 @@
-import {createApp, type App as VueApp} from 'vue';
+import {createApp, watch, type App as VueApp} from 'vue';
 import App from './App.vue';
 // CSS
 import '@/assets/styles/global.css';
@@ -15,7 +15,7 @@ import 'vuetify/styles';
 import {createPinia} from 'pinia';
 import {createPlugin} from '@tauri-store/pinia';
 // UI
-import vuetify, {applyAccentTheme} from '@/vuetify.ts';
+import vuetify, {applyAccentTheme, applyVuetifyLocale} from '@/vuetify.ts';
 import {toastOptions} from '@/toast.ts';
 
 // i18n
@@ -32,6 +32,7 @@ import {destroyMainWindow, markBackgroundMainWindowReady} from '@/ipc/commands.t
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {listen, type UnlistenFn} from '@tauri-apps/api/event';
 import {initFrontendLogger} from '@/utils/logger.ts';
+import {initWindowCorners} from '@/utils/window_corners.ts';
 import {applySplashTheme, findAccent} from '@/themes.ts';
 import {alignWindowHashWithStoredLastRoute} from '@/utils/restore-last-route-hash.ts';
 import {runAllHmrCleanups} from '@/utils/hmr.ts';
@@ -148,6 +149,7 @@ async function installMainCloseCoordinator() {
 
 if (isTauriRuntime) {
   initFrontendLogger();
+  void initWindowCorners(currentWindow);
 }
 
 const disposeNativeTooltip = installNativeTooltip('mx-native-tooltip');
@@ -221,6 +223,8 @@ async function bootstrap() {
   app.use(i18n);
   app.use(Toast, toastOptions);
   app.use(vuetify);
+  // Vuetify 内置文案（空表格、分页等）跟随应用语言切换
+  watch(i18n.global.locale, (locale) => applyVuetifyLocale(locale === 'en-US' ? 'en-US' : 'zh-CN'), {immediate: true});
   app.use(router);
 
   // DevTools 控制台不是 module,不能直接 `import { invoke }`；开发环境挂载到 window 便于调试

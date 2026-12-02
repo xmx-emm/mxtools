@@ -38,6 +38,8 @@ export const apexConfigMessages = {
     openTip: '查看“{setting}”的说明',
     scrollSectionsLeft: '向左查看更多分类',
     scrollSectionsRight: '向右查看更多分类',
+    expandGroup: '展开{setting}的子设置',
+    collapseGroup: '收起{setting}的子设置',
     sections: {
       gameplay: '游戏设置', aiming: '瞄准', bindings: '键位', controller: '手柄',
       audio: '音频', hud: '抬头显示', accessibility: '辅助功能', privacy: '隐私', unknown: '待确认',

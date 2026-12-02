@@ -44,10 +44,11 @@ an override-enabled flag, not alpha. Old J57 menu scripts already imposed input
 and brightness limits, but no comparable old native callback body was retained.
 These findings do not establish a newly added clamp or the final transparency.
 
-The separate Beta startup-repair workflow still checks old EAC files, services and
-logs. It can report missing EAC on a normal Javelin installation and has not been
-adapted to repair Javelin. This is a known product limitation, not a diagnosis of
-the reported reticle issue. The local EA installation remains J57, so this review
+Startup repair now detects the anti-cheat generation per install: Javelin
+installations are checked through `EAAntiCheatService` and repaired with the
+bundled `EAAntiCheat.Installer.exe --noui --install --read-cfg` (the Steam
+install-script command), while EAC checks, logs and driver handling apply only to
+EAC installations. This is not a diagnosis of the reported reticle issue. The local EA installation remains J57, so this review
 does not establish EA J44 compatibility.
 
 ### October 4, 2026 J58 launch check
@@ -92,6 +93,15 @@ hyphenated `reticle_color` form, and all managed ConVar-backed values still
 registered. The managed engine flags remain launcher/parser strings without
 ConVar registrations. Product data and the verified-build list remain
 unchanged; J58 is still the latest fully gated build.
+
+### November 30, 2026 J40 launch check
+
+The local Steam installation is now `v3.0.2.40`, exact
+`R5pc_r5-310_J40_CL11775409_FSv31_0_2026_11_18_15_07` on the FSv31_0 branch.
+The 18 declared launch parameters are unchanged from J24 and none of the four
+new or five changed ConVar registrations is a managed launch value. The complete
+`npm run test:apex-video-native` gate passed (47/47), so J40 joins the
+build-level verified list.
 
 ## PUBG
 

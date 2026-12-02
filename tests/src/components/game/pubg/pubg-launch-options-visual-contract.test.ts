@@ -38,19 +38,18 @@ describe('PUBG launch options visual contract', () => {
     expect(pageSource).toContain('<GameRefreshIconButton');
   });
 
-  it('gives the page a stable heading/account hierarchy and a separated action band', () => {
+  it('places the account switcher where the Apex toolbar has it', () => {
     expect(pageSource).toContain('class="pubg-page-toolbar game-page-toolbar"');
-    expect(pageSource).toContain('class="pubg-page-heading"');
-    expect(pageSource).toContain("{{ t('game.pubgTitle') }}");
-    expect(pageSource).toContain('class="pubg-page-account"');
+    expect(pageSource).toMatch(/<div class="pubg-page-toolbar game-page-toolbar">\s*<div class="pubg-page-toolbar-user">\s*<SteamUser /);
+    expect(pageSource).not.toContain('pubg-page-heading');
+    expect(pageSource).toMatch(/\.pubg-page-toolbar\s*\{[\s\S]*?min-height: 40px/);
     expect(pageSource).toMatch(/\.pubg-page-actions\s*\{[\s\S]*?border-top: 1px solid var\(--app-border\)/);
-    expect(pageSource).toMatch(/@media \(max-width: 760px\)[\s\S]*?\.pubg-page-toolbar\s*\{[\s\S]*?flex-direction: column/);
   });
 
-  it('keeps the Steam account trigger compact and keyboard-labelled', () => {
-    expect(accountSource).toContain('class="steam-user-avatar"');
-    expect(accountSource).toContain('size="32"');
-    expect(accountSource).toContain(':aria-label="gameStore.active_steam_user?.name || t(\'steam.emptyUserList\')"');
-    expect(accountSource).not.toContain("accountHint: 'Steam id 578080'");
+  it('shares the Apex launcher account trigger instead of a PUBG-only switcher', () => {
+    expect(accountSource).toContain('<LauncherAccountTrigger');
+    expect(accountSource).toContain('kind="steam"');
+    expect(accountSource).toContain(":empty-text=\"t('steam.emptyUserList')\"");
+    expect(accountSource).not.toContain('steam-user-avatar');
   });
 });
