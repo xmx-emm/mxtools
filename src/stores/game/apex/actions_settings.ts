@@ -3,6 +3,7 @@ import {
   applyApexGameSettings,
   getApexGameSettings,
   restoreApexGameSettings,
+  setApexVideoConfig,
 } from '@/ipc/commands.ts';
 import type {
   ApexBinding,
@@ -13,6 +14,10 @@ import type {
 import type {ApexStoreThis} from './types.ts';
 import type {ApexConfigMutationMeta} from '@/types/apex_history.ts';
 import {createApexHistoryTransactionId} from '@/utils/game/apex_history.ts';
+import {
+  APEX_MASTER_VOLUME_KEY,
+  isApexMasterVolumeModified,
+} from '@/utils/game/apex_video_config.ts';
 
 const gameSettingsLoadRequests = new WeakMap<object, Promise<void>>();
 
@@ -27,6 +32,7 @@ function invalidateGameSettingsLoad(store: ApexStoreThis) {
 function gameSettingsWriteInProgress(store: ApexStoreThis): boolean {
   return store.is_game_settings_saving
     || store.is_game_settings_restoring
+    || store.is_video_config_saving
     || store.is_config_snapshot_applying
     || store.quick_preset_applying;
 }
@@ -146,7 +152,7 @@ export const apexSettingsActions = {
       try {
         const report = await getApexGameSettings();
         if (generation !== this.game_settings_request_generation) return;
-        if (this.is_game_settings_modified && !options?.discardLocal) {
+        if (this.is_game_settings_files_modified && !options?.discardLocal) {
           this.game_settings_load_status = this.game_settings_loaded ? 'ready' : 'idle';
           return;
         }
@@ -169,11 +175,13 @@ export const apexSettingsActions = {
   },
 
   start_game_settings(this: ApexStoreThis, force = false) {
+    // The audio section also shows master volume from videoconfig.txt.
+    this.start_video_config();
     if (!force && this.reset_pending_scopes.includes('gameSettings')) return;
     if (!force && this.game_settings_loaded) {
       // Re-read clean cached settings when returning to the tab so external
       // Apex edits are reflected without overwriting local unapplied changes.
-      if (!this.is_game_settings_modified && !this.is_game_settings_loading) {
+      if (!this.is_game_settings_files_modified && !this.is_game_settings_loading) {
         void this.load_apex_game_settings({silent: true, force: true});
       }
       return;
@@ -239,22 +247,35 @@ export const apexSettingsActions = {
     const report = this.game_settings_report;
     if (!report || gameSettingsWriteInProgress(this)) return false;
     const mutation = buildApexGameSettingsMutation(this);
-    if (!mutation || (!Object.keys(mutation.settingsUpdates).length
-      && !Object.keys(mutation.profileUpdates).length
-      && !mutation.bindingMutations.length)) {
+    const filesChanged = Boolean(mutation && (Object.keys(mutation.settingsUpdates).length
+      || Object.keys(mutation.profileUpdates).length
+      || mutation.bindingMutations.length));
+    // Master volume is staged here but stored in videoconfig.txt.
+    const volume = isApexMasterVolumeModified(this)
+      ? this.video_config_values[APEX_MASTER_VOLUME_KEY]
+      : undefined;
+    if (!filesChanged && volume === undefined) {
       if (!options?.silent) useToast().info('apex.gameSettings.noChanges');
       return false;
     }
 
-    invalidateGameSettingsLoad(this);
+    const historySource = options?.historySource ?? 'apply';
+    const transactionId = options?.transactionId ?? createApexHistoryTransactionId();
     this.is_game_settings_saving = true;
     try {
-      const next = await applyApexGameSettings({
-        ...mutation,
-        historySource: options?.historySource ?? 'apply',
-        transactionId: options?.transactionId ?? createApexHistoryTransactionId(),
-      });
-      adoptApexGameSettingsReport(this, next);
+      if (filesChanged && mutation) {
+        invalidateGameSettingsLoad(this);
+        const next = await applyApexGameSettings({...mutation, historySource, transactionId});
+        adoptApexGameSettingsReport(this, next);
+      }
+      if (volume !== undefined) {
+        await setApexVideoConfig({
+          updates: {[APEX_MASTER_VOLUME_KEY]: volume},
+          historySource,
+          transactionId,
+        });
+        this.original_video_config[APEX_MASTER_VOLUME_KEY] = volume;
+      }
       if (!options?.silent) useToast().success('apex.gameSettings.applySuccess');
       return true;
     } catch (error) {

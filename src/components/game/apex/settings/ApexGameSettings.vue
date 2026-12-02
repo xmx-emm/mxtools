@@ -24,6 +24,9 @@ import ApexRangeInput from '@/components/game/apex/common/ApexRangeInput.vue';
 import ApexBindingSelect from './ApexBindingSelect.vue';
 import ApexGameSettingTip from './ApexGameSettingTip.vue';
 import ApexRgbColorInput from './ApexLaserSightColorInput.vue';
+import ApexVideoConfig from '@/data/apex_video_config.ts';
+import {isApexVideoConfigImpl} from '@/types/apex.ts';
+import {APEX_MASTER_VOLUME_KEY} from '@/utils/game/apex_video_config.ts';
 
 type TauriRuntimeWindow = Window & {__TAURI_INTERNALS__?: unknown};
 const isTauriRuntime = typeof window !== 'undefined'
@@ -248,6 +251,31 @@ function matchesField(field: ApexGameSettingDefinition): boolean {
     .includes(query.value);
 }
 
+// Master volume is stored in videoconfig.txt (shared with the video page) but
+// belongs with the other audio sliders; the apply button writes it too.
+const masterVolume = ApexVideoConfig
+  .filter(isApexVideoConfigImpl)
+  .find(row => row.identifier === APEX_MASTER_VOLUME_KEY);
+const masterVolumeRange = {
+  min: masterVolume?.min ?? 0,
+  max: masterVolume?.max ?? 1,
+  step: masterVolume?.step ?? 0.01,
+};
+const masterVolumeValue = computed(() => apex_store.video_config_values[APEX_MASTER_VOLUME_KEY] ?? '');
+const showMasterVolume = computed(() => (
+  section.value === 'audio'
+  && (!isTauriRuntime || APEX_MASTER_VOLUME_KEY in apex_store.video_config_values)
+  && (!query.value || [
+    t('apexVideoConfig.soundVolume.name'),
+    t('apexVideoConfig.soundVolume.description'),
+    APEX_MASTER_VOLUME_KEY,
+    masterVolumeValue.value,
+  ].join(' ').toLowerCase().includes(query.value))
+));
+function setMasterVolume(value: number) {
+  apex_store.set_video_config_number(APEX_MASTER_VOLUME_KEY, value, 'float');
+}
+
 const visibleFields = computed(() => ApexGameSettingsData.filter(field => (
   field.section === section.value
   && field.id !== 'laserSightCustom'
@@ -448,6 +476,34 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
       >
       <template v-if="section !== 'bindings' && section !== 'unknown'">
         <v-list-item
+          v-if="showMasterVolume"
+          key="videoconfig:sound_volume"
+          class="setting-row setting-row--wide-control"
+        >
+          <template #title>
+            <div class="setting-title-row">
+              <span>{{ t('apexVideoConfig.soundVolume.name') }}</span>
+              <code>videoconfig.txt · {{ APEX_MASTER_VOLUME_KEY }}</code>
+            </div>
+          </template>
+          <template #subtitle>
+            <div class="setting-description">{{ t('apexGameSettings.masterVolumeDescription') }}</div>
+          </template>
+          <template #append>
+            <div class="setting-row-append">
+              <ApexRangeInput
+                :model-value="masterVolumeValue"
+                :min="masterVolumeRange.min"
+                :max="masterVolumeRange.max"
+                :step="masterVolumeRange.step"
+                :aria-label="t('apexVideoConfig.soundVolume.name')"
+                :disabled="settingsBusy || apex_store.is_video_config_saving"
+                @update:model-value="setMasterVolume"
+              />
+            </div>
+          </template>
+        </v-list-item>
+        <v-list-item
           v-for="field in visibleFields"
           :key="field.id"
           class="setting-row game-page-row-tip-host"
@@ -615,7 +671,7 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
       </template>
 
       <div
-        v-if="(section === 'bindings' ? visibleBindingActions.length : section === 'unknown' ? unknownEntries.length : visibleFields.length) === 0"
+        v-if="(section === 'bindings' ? visibleBindingActions.length : section === 'unknown' ? unknownEntries.length : visibleFields.length + (showMasterVolume ? 1 : 0)) === 0"
         :key="`empty:${section}`"
         class="empty-state text-medium-emphasis"
       >

@@ -1,6 +1,7 @@
 export const apexConfigMessages = {
   apexGameSettings: {
     search: '搜索名称、说明或键名',
+    masterVolumeDescription: '控制游戏整体音量。保存在 videoconfig.txt，与画面配置页同步，点击应用时一并写入。',
     restore: '恢复上次备份',
     restoreAction: '恢复选中的文件',
     readOnly: '只读',

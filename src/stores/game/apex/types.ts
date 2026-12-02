@@ -35,6 +35,7 @@ export type ApexGetters = {
   has_out_of_preset_selection: (state: ApexState) => boolean;
   is_video_config_modified: (state: ApexState) => boolean;
   video_config_needs_generation: (state: ApexState) => boolean;
+  is_game_settings_files_modified: (state: ApexState) => boolean;
   is_game_settings_modified: (state: ApexState) => boolean;
   is_launch_page: (state: ApexState) => boolean;
   is_video_config_page: (state: ApexState) => boolean;

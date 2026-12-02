@@ -1,6 +1,7 @@
 export const apexConfigMessages = {
   apexGameSettings: {
     search: 'Search names, descriptions, or keys',
+    masterVolumeDescription: 'Controls overall game volume. Stored in videoconfig.txt, shared with the video config page, and written when you click Apply.',
     restore: 'Restore last backup',
     restoreAction: 'Restore selected files',
     readOnly: 'Read-only',

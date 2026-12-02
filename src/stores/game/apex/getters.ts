@@ -16,7 +16,21 @@ import {
   videoConfigValueEquals,
 } from '@/utils/game/apex_store_helpers.ts';
 import type {ApexGetters, ApexState, ApexStoreThis} from './types.ts';
-import {isApexVideoConfigInitialized} from '@/utils/game/apex_video_config.ts';
+import {
+  isApexMasterVolumeModified,
+  isApexVideoConfigInitialized,
+} from '@/utils/game/apex_video_config.ts';
+
+function gameSettingsFilesModified(state: ApexState): boolean {
+  for (const file of ['settings', 'profile'] as const) {
+    for (const [key, value] of Object.entries(state.game_settings_values[file])) {
+      if (state.original_game_settings_values[file][key] !== value) return true;
+    }
+  }
+  return state.game_settings_bindings.some(
+    binding => state.original_game_settings_bindings[binding.id] !== binding.input,
+  );
+}
 
 const video_config_value_equals = videoConfigValueEquals;
 
@@ -108,15 +122,13 @@ export const apexGetters: ApexGetters = {
     }
     return false;
   },
+  /** settings.cfg / profile.cfg / bindings only; reloads of those files check this. */
+  is_game_settings_files_modified(state: ApexState): boolean {
+    return gameSettingsFilesModified(state);
+  },
+  /** Everything the game-settings apply button writes, including master volume. */
   is_game_settings_modified(state: ApexState): boolean {
-    for (const file of ['settings', 'profile'] as const) {
-      for (const [key, value] of Object.entries(state.game_settings_values[file])) {
-        if (state.original_game_settings_values[file][key] !== value) return true;
-      }
-    }
-    return state.game_settings_bindings.some(
-      binding => state.original_game_settings_bindings[binding.id] !== binding.input,
-    );
+    return gameSettingsFilesModified(state) || isApexMasterVolumeModified(state);
   },
   is_launch_page(state: ApexState): boolean {
     return state.page_type === ApexPageTypeEnum.launch;

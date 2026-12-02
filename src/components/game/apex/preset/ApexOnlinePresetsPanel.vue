@@ -206,6 +206,11 @@ function is_removed(preset: OnlinePresetListItem): boolean {
   return preset.status === 'REMOVED';
 }
 
+/** 作者在「浏览」里看到自己的预设时，也给出管理入口，不必先切到「我的」。 */
+function is_own(preset: OnlinePresetListItem): boolean {
+  return Boolean(account.value && preset.author?.id === account.value.id);
+}
+
 /** 登录确实失效（refresh 也被拒）时清掉本地账号并直接拉起登录，草稿保留在原对话框里。 */
 function handle_session_expired(error: unknown): boolean {
   if (!(error instanceof IpcCommandError)) return false;
@@ -973,7 +978,17 @@ async function submit_report() {
                   size="13"
                 />
               </button>
-              <template v-if="view === 'mine'">
+              <template v-if="view === 'mine' || is_own(preset)">
+                <button
+                  v-if="view !== 'mine'"
+                  type="button"
+                  class="online-preset-link"
+                  :title="t('apex.onlinePresets.reviseTip')"
+                  @click="open_revise(preset)"
+                >
+                  <v-icon icon="mdi-cloud-upload-outline" size="13"/>
+                  {{ t('apex.onlinePresets.reviseAction') }}
+                </button>
                 <button type="button" class="online-preset-link" @click="open_edit(preset)">
                   <v-icon icon="mdi-pencil-outline" size="13"/>
                   {{ t('apex.onlinePresets.editAction') }}

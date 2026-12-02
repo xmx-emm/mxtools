@@ -414,6 +414,17 @@ noncommercial mirrors and public modified versions are allowed.
   user-controlled in-game acceptance. Product format and reset requirements are
   in `docs/APEX_VIDEO_CONFIG_FORMAT.md`. Hardware-dependent defaults cannot be
   replaced by a universal mid-quality template.
+- Master volume (`setting.sound_volume`, 0-1) lives in `videoconfig.txt` but is
+  shown first in the game-settings Audio section (`ApexGameSettings.vue`, range
+  from the video-config catalog). It edits the shared `video_config_values`, so
+  the video page sees the same staged value. `is_game_settings_modified`
+  includes it via `isApexMasterVolumeModified`; settings reloads use
+  `is_game_settings_files_modified` so a staged volume does not block them.
+  `apply_apex_game_settings` writes changed cfg files first, then only that key
+  through `setApexVideoConfig` in the same history transaction, and updates
+  `original_video_config` for it on success. `start_game_settings` also starts
+  the video config load. Covered by
+  `tests/src/stores/game/apex/master_volume.test.ts`.
 - When `settings.cfg` is missing, contains no bindings, or contains only the
   three bindings created by the old incomplete bootstrap path, the Rust
   mutation boundary initializes the document from the embedded current-build
@@ -740,7 +751,9 @@ noncommercial mirrors and public modified versions are allowed.
   with a note (`online_preset_revise`, original scopes preselected), take a
   preset down / restore it (`online_preset_remove` / `online_preset_restore`;
   moderator removals cannot be restored) and browse versions
-  (`online_preset_versions`). Mine also toggles reply e-mails
+  (`online_preset_versions`). Browse cards of the signed-in author's own
+  presets show the same manage actions plus a revise shortcut, so the author
+  need not switch to Mine. Mine also toggles reply e-mails
   (`online_preset_profile` / `online_preset_set_reply_mail`; disabled without an
   account e-mail). Server errors map through `onlinePresetErrorText`. The panel
   lists the service's raw CUID-paginated results, lets anonymous users fetch a
