@@ -74,6 +74,7 @@ import type {
 import type {InstalledGameScanReport} from '@/types/game_scan.ts';
 import type {
   OnlineAccount,
+  OnlinePresetAuthorCard,
   OnlinePresetComment,
   OnlinePresetListItem,
   OnlinePresetListQuery,
@@ -1057,6 +1058,21 @@ export function onlinePresetRevise(args: {
 
 export function onlinePresetVersions(id: string): Promise<OnlinePresetVersion[]> {
   return ipcInvoke<OnlinePresetVersion[]>('online_preset_versions', {id});
+}
+
+/** 作者名片（头像已由 Rust 下载为 data URL），带 5 分钟缓存。 */
+export function onlinePresetAuthor(author: string): Promise<OnlinePresetAuthorCard> {
+  return ipcInvoke<OnlinePresetAuthorCard>('online_preset_author', {author});
+}
+
+/** 预设封面 data URL；version 为列表中的 coverVersion。没有封面时为 null。 */
+export function onlinePresetCover(id: string, version: string): Promise<string | null> {
+  return ipcInvoke<string | null>('online_preset_cover', {id, version});
+}
+
+/** 作者设置（640×360 data URL）或移除（null）封面，返回更新后的详情。 */
+export function onlinePresetSetCover(id: string, image: string | null): Promise<OnlinePresetDetail> {
+  return ipcInvoke<OnlinePresetDetail>('online_preset_set_cover', {id, image});
 }
 
 export function onlinePresetProfile(): Promise<OnlinePresetProfile | null> {

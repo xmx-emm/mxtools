@@ -22,7 +22,8 @@ fn publish_input_rejects_bad_titles_and_descriptions() {
     assert!(validate_publish_input("a\nb".into(), None, &snapshot()).is_err());
     assert!(validate_publish_input("😀".repeat(41), None, &snapshot()).is_err());
     assert!(validate_publish_input("😀".repeat(40), None, &snapshot()).is_ok());
-    assert!(validate_publish_input("t".into(), Some("x".repeat(401)), &snapshot()).is_err());
+    assert!(validate_publish_input("t".into(), Some("x".repeat(2001)), &snapshot()).is_err());
+    assert!(validate_publish_input("t".into(), Some("x".repeat(2000)), &snapshot()).is_ok());
     assert!(validate_publish_input("t".into(), Some("a\u{0000}".into()), &snapshot()).is_err());
 }
 

@@ -144,6 +144,8 @@ async function openApexOnlinePresetsWindow(accountKey: string | null = null) {
     decorations: false,
     center: true,
     preventOverflow: true,
+    // 关闭原生拖放拦截，让封面框能收到网页的图片 drop 事件（Windows 上原生拖放会吞掉它）。
+    dragDropEnabled: false,
   });
   await emitApexOnlinePresetsAccount(accountKey).catch(() => undefined);
 }

@@ -29,7 +29,9 @@ export interface OnlinePresetListItem {
   status?: OnlinePresetStatus;
   /** 仅作者列表：被管理员下架后不能自行重新上架。 */
   moderated?: boolean;
-  author: {id: string; displayName: string | null} | null;
+  /** 封面更新时间；null 表示没有封面，显示生成的占位封面。 */
+  coverVersion?: string | null;
+  author: {id: string; displayName: string | null; avatarUrl?: string | null} | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -98,4 +100,16 @@ export interface OnlinePresetListQuery {
   sort?: 'latest' | 'popular';
   cursor?: string;
   limit?: number;
+  /** 只看某位作者的公开预设。 */
+  author?: string;
+}
+
+/** 作者名片：统计只含公开预设；avatar 是 Rust 下载后的 data URL。 */
+export interface OnlinePresetAuthorCard {
+  id: string;
+  displayName: string | null;
+  avatar: string | null;
+  presetCount: number;
+  usageCount: number;
+  likeCount: number;
 }

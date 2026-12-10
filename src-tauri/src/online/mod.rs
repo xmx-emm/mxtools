@@ -6,6 +6,7 @@
 pub mod auth;
 pub mod avatar;
 mod credential_store;
+pub mod preset_media;
 pub mod presets;
 
 use crate::ipc_error::{IpcError, IpcResult};

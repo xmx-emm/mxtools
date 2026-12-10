@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 const account = vi.hoisted(() => ({value: null as unknown}));
 vi.mock('@/ipc/commands.ts', () => ({...mocks,
+  onlinePresetAuthor: vi.fn(() => Promise.resolve(null)), onlinePresetCover: vi.fn(() => Promise.resolve(null)),
   onlinePresetCommentCreate: vi.fn(), onlinePresetComments: vi.fn(), onlinePresetCommentReplies: vi.fn(),
   onlinePresetPublish: vi.fn(), onlinePresetReport: vi.fn(), onlinePresetUse: vi.fn(),
   onlinePresetSetReplyMail: vi.fn(), onlinePresetUpdateInfo: vi.fn(), onlinePresetVersions: vi.fn(),
@@ -50,6 +51,10 @@ vi.mock('vuetify/components/transitions', () => ({VExpandTransition: {}}));
 vi.mock('vuetify/components/VSelect', () => ({VSelect: {}}));
 vi.mock('vuetify/components/VAlert', () => ({VAlert: {}}));
 vi.mock('vuetify/components/VSwitch', () => ({VSwitch: {}}));
+vi.mock('vuetify/components/VMenu', () => ({VMenu: {}}));
+vi.mock('vuetify/components/VList', () => ({VList: {}, VListItem: {}}));
+vi.mock('vuetify/components/VChip', () => ({VChip: {}}));
+vi.mock('@/components/common/MarkdownEditor.vue', () => ({default: {}}));
 import Component from '@/components/game/apex/preset/ApexOnlinePresetsPanel.vue';
 
 type Selection = Record<'launch' | 'aiming' | 'controller' | 'gameSettings' | 'bindings' | 'video', boolean>;

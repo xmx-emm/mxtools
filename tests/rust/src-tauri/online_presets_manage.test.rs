@@ -39,7 +39,8 @@ fn info_update_shares_publish_limits() {
     assert_eq!(title, "名称");
     assert_eq!(description, None);
     assert!(validate_info(String::new(), None).is_err());
-    assert!(validate_info("t".into(), Some("x".repeat(401))).is_err());
+    assert!(validate_info("t".into(), Some("x".repeat(2001))).is_err());
+    assert!(validate_info("t".into(), Some("x".repeat(2000))).is_ok());
 }
 
 #[test]
@@ -50,10 +51,23 @@ fn list_params_skip_blank_search_and_keep_order() {
         sort: Some("popular".into()),
         cursor: None,
         limit: Some(20),
+        author: None,
     });
     assert_eq!(
         params,
         vec![("scope", "videoConfig".to_string()), ("sort", "popular".to_string()), ("limit", "20".to_string())]
     );
     assert!(list_params(OnlinePresetListQuery::default()).is_empty());
+}
+
+#[test]
+fn list_params_forward_only_valid_author_filters() {
+    let author = |value: &str| {
+        list_params(OnlinePresetListQuery {
+            author: Some(value.into()),
+            ..Default::default()
+        })
+    };
+    assert_eq!(author("logto|abc"), vec![("author", "logto|abc".to_string())]);
+    assert!(author("bad author/../x").is_empty());
 }

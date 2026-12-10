@@ -1141,3 +1141,69 @@ html[data-mx-window-corners='css']:not([data-mx-window-maximized]) body::after {
   border-radius: var(--mx-window-radius, 8px);
   pointer-events: none;
 }
+/* Markdown rendered by renderMarkdownLite (preset descriptions, editor preview). */
+.md-markdown {
+  color: rgba(var(--v-theme-on-surface), 0.86);
+  overflow-wrap: anywhere;
+}
+.md-markdown > :first-child { margin-top: 0; }
+.md-markdown > :last-child { margin-bottom: 0; }
+.md-markdown p,
+.md-markdown ul,
+.md-markdown ol,
+.md-markdown blockquote,
+.md-markdown pre {
+  margin: 0 0 0.7em;
+}
+.md-markdown h3,
+.md-markdown h4,
+.md-markdown h5 {
+  margin: 1em 0 0.45em;
+  color: rgb(var(--v-theme-on-surface));
+  font-weight: 600;
+  line-height: 1.4;
+}
+.md-markdown h3 { font-size: 1.25em; }
+.md-markdown h4 { font-size: 1.1em; }
+.md-markdown h5 { font-size: 1em; }
+.md-markdown ul,
+.md-markdown ol {
+  padding-left: 1.5em;
+}
+.md-markdown li + li { margin-top: 0.2em; }
+.md-markdown blockquote {
+  padding: 0.1em 0 0.1em 0.9em;
+  border-left: 3px solid rgba(var(--v-theme-primary), 0.5);
+  color: rgba(var(--v-theme-on-surface), 0.65);
+}
+.md-markdown code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--app-radius-sm);
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 0.92em;
+}
+.md-markdown pre {
+  padding: 0.7em 0.9em;
+  overflow-x: auto;
+  border-radius: var(--app-radius-sm);
+  background: rgba(var(--v-theme-on-surface), 0.06);
+}
+.md-markdown pre code {
+  padding: 0;
+  background: none;
+}
+.md-markdown a {
+  color: rgb(var(--v-theme-primary));
+  text-decoration: none;
+  cursor: pointer;
+}
+.md-markdown a:hover { text-decoration: underline; }
+.md-markdown hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--app-border);
+}
+.md-markdown .md-editor-empty {
+  color: rgba(var(--v-theme-on-surface), 0.4);
+}

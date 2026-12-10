@@ -10,7 +10,7 @@ import {tokenizeApexLaunchOptions} from './apex_custom_launch_options.ts';
 
 /** Same limits the online service enforces; checked locally before any upload. */
 export const ONLINE_PRESET_TITLE_MAX = 80;
-export const ONLINE_PRESET_DESCRIPTION_MAX = 400;
+export const ONLINE_PRESET_DESCRIPTION_MAX = 2000;
 
 /** Display geometry belongs to one monitor and must not be shared as a preset. */
 export const APEX_PUBLISH_DEVICE_VIDEO_KEYS = new Set([
@@ -101,6 +101,24 @@ export function buildPublishPayload(current: ApexConfigSnapshot, baseline: ApexC
 /** Trim, remove control characters and cap a user-entered text field. */
 export function cleanPublishText(value: string, max: number): string {
   return Array.from(value.replace(CONTROL_CHARS, ' ').trim()).slice(0, max).join('').trim();
+}
+
+// eslint-disable-next-line no-control-regex
+const MULTILINE_CONTROL_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F]/g;
+
+/**
+ * Multiline variant for Markdown descriptions: keeps line breaks and tabs,
+ * normalizes CRLF, strips other control characters, trims trailing spaces on
+ * each line and collapses runs of blank lines before capping the length.
+ */
+export function cleanPublishMultiline(value: string, max: number): string {
+  const text = value
+    .replace(/\r\n?/g, '\n')
+    .replace(MULTILINE_CONTROL_CHARS, ' ')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return Array.from(text).slice(0, max).join('').trim();
 }
 
 /** Parse a `kind:id` launcher selection key used by the Apex store. */

@@ -59,6 +59,16 @@ async function buildIssueBody(): Promise<string> {
   }
 }
 
+// 日志文件夹改为手动打开，方便用户将 backend.log、frontend.log 拖入 Issue。
+async function openLogFolder() {
+  try {
+    await openPath(await getLogFolderPath());
+  } catch (e) {
+    console.error('openLogFolder error', e);
+    toast.error(String(e));
+  }
+}
+
 async function openGitHubIssue() {
   try {
     const body = await buildIssueBody();
@@ -70,14 +80,6 @@ async function openGitHubIssue() {
       truncatedNotice: t('settings.feedbackBodyTruncated'),
     });
     await openUrl(url);
-
-    // 打开日志文件夹，方便用户将 backend.log、frontend.log 拖入 Issue。
-    try {
-      const logFolder = await getLogFolderPath();
-      await openPath(logFolder);
-    } catch {
-      // 日志文件夹打开失败不影响已经打开的 Issue 页面。
-    }
     dialog.value = false;
     description.value = '';
     toast.success(t('settings.feedbackSuccess'));
@@ -111,6 +113,9 @@ async function openGitHubIssue() {
         />
       </v-card-text>
       <v-card-actions>
+        <v-btn variant="text" prepend-icon="mdi-folder-open-outline" @click="openLogFolder">
+          {{ t('settings.openLogFolder') }}
+        </v-btn>
         <v-spacer/>
         <v-btn variant="text" :disabled="loading" @click="dialog = false">
           {{ t('common.cancel') }}

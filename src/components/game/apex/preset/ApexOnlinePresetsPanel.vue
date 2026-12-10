@@ -6,6 +6,10 @@ import {useApexStore} from '@/stores/game/apex.ts';
 import {
   onlineAuthGetAccount,
   onlineMyPresets,
+  onlinePresetAuthor,
+  onlinePresetCover,
+  onlinePresetDetail,
+  onlinePresetSetCover,
   onlinePresetCommentCreate,
   onlinePresetCommentReplies,
   onlinePresetComments,
@@ -24,6 +28,7 @@ import {
 } from '@/ipc/commands.ts';
 import type {
   OnlineAccount,
+  OnlinePresetAuthorCard,
   OnlinePresetComment,
   OnlinePresetDetail,
   OnlinePresetListItem,
@@ -35,6 +40,7 @@ import type {ApexConfigSnapshot} from '@/types/apex_config_snapshot.ts';
 import {buildApexConfigSnapshot, parseApexConfigSnapshot} from '@/utils/game/apex_config_snapshot.ts';
 import {
   buildPublishPayload,
+  cleanPublishMultiline,
   cleanPublishText,
   launcherRefFromKey,
   loadApexSnapshotBaseline,
@@ -44,19 +50,42 @@ import {
 } from '@/utils/game/apex_publish_payload.ts';
 import {snapshotDetails, type SnapshotBlock} from '@/utils/game/apex_snapshot_details.ts';
 import ApexSnapshotSection from './ApexSnapshotSection.vue';
+import ApexLegendsIcon from '@/components/icons/ApexLegendsIcon.vue';
+import coverScene1 from '@/assets/images/apex/cover_fallback/scene_1.webp';
+import coverScene2 from '@/assets/images/apex/cover_fallback/scene_2.webp';
+import coverScene3 from '@/assets/images/apex/cover_fallback/scene_3.webp';
 import {openApexConfigSnapshotWindow} from '@/utils/windows.ts';
 import {onlinePresetShareUrl, parseOnlinePresetReference} from '@/utils/game/apex_online_preset_link.ts';
 import {openOnlinePresetPreview} from '@/utils/game/apex_online_preset_open.ts';
 import {onlinePresetErrorText} from '@/utils/game/apex_online_preset_errors.ts';
 import {writeText} from '@tauri-apps/plugin-clipboard-manager';
+import {openUrl} from '@tauri-apps/plugin-opener';
+import {markdownToPlainText, renderMarkdownLite} from '@/utils/markdown_lite.ts';
+import MarkdownEditor from '@/components/common/MarkdownEditor.vue';
 import {useOnlineAccount} from '@/composables/useOnlineAccount.ts';
 import {IpcCommandError} from '@/ipc/error.ts';
+import {
+  onlinePresetPreviewAuthor,
+  onlinePresetPreviewComments,
+  onlinePresetPreviewCover,
+  onlinePresetPreviewList,
+  onlinePresetPreviewPayload,
+  PREVIEW_ACCOUNT_ID,
+} from '@/utils/game/apex_online_preset_preview.ts';
+import {
+  COVER_ACCEPT,
+  coverFallbackHue,
+  formatCompactCount,
+  resizeCoverImage,
+} from '@/utils/game/apex_online_preset_cover.ts';
 
 type TauriRuntimeWindow = Window & {__TAURI_INTERNALS__?: unknown};
 const isTauriRuntime = typeof window !== 'undefined'
   && Boolean((window as TauriRuntimeWindow).__TAURI_INTERNALS__);
+// Sample presets only for the plain Vite dev server; tests and the app use real IPC.
+const usePreviewFixtures = !isTauriRuntime && import.meta.env.DEV && import.meta.env.MODE !== 'test';
 
-const {t} = useI18n();
+const {t, locale} = useI18n();
 const toast = useToast();
 const apex_store = useApexStore();
 
@@ -73,16 +102,106 @@ let list_generation = 0;
 let list_request_id = 0;
 const keyword = ref('');
 const sort = ref<'latest' | 'popular'>('latest');
+/** 点击作者后只看该作者的公开预设；工具栏显示可清除的筛选标签。 */
+const author_filter = ref<{id: string; name: string} | null>(null);
+
+/** 作者名片（含 Rust 下载的头像 data URL）与封面，按 id 懒加载并去重。 */
+const authors = reactive<Record<string, OnlinePresetAuthorCard | null>>({});
+const covers = reactive<Record<string, string | null>>({});
+const author_requests = new Set<string>();
+const cover_requests = new Set<string>();
+
+function load_author(id: string | undefined) {
+  if (!id || author_requests.has(id)) return;
+  author_requests.add(id);
+  if (usePreviewFixtures) {
+    authors[id] = onlinePresetPreviewAuthor(id);
+    return;
+  }
+  onlinePresetAuthor(id)
+    .then(card => { authors[id] = card; })
+    .catch(() => { authors[id] = null; author_requests.delete(id); });
+}
+
+function load_cover(preset: OnlinePresetListItem) {
+  const version = preset.coverVersion;
+  if (!version) return;
+  const key = `${preset.id}@${version}`;
+  if (cover_requests.has(key)) return;
+  cover_requests.add(key);
+  if (usePreviewFixtures) {
+    covers[preset.id] = onlinePresetPreviewCover(preset.id);
+    return;
+  }
+  onlinePresetCover(preset.id, version)
+    .then(dataUrl => { covers[preset.id] = dataUrl; })
+    .catch(() => { cover_requests.delete(key); });
+}
+
+watch(items, list => {
+  for (const preset of list ?? []) {
+    load_author(preset.author?.id);
+    load_cover(preset);
+  }
+}, {immediate: true});
+
+function cover_of(preset: OnlinePresetListItem): string | null {
+  return preset.coverVersion ? covers[preset.id] ?? null : null;
+}
+
+/** 无封面时的默认场景：预先虚化的游戏实拍图，按预设 id 稳定选取一张。 */
+const COVER_SCENES = [coverScene1, coverScene2, coverScene3];
+
+function fallback_style(preset: OnlinePresetListItem) {
+  const scene = COVER_SCENES[coverFallbackHue(preset.id) % COVER_SCENES.length];
+  return {'--cover-scene': `url("${scene}")`};
+}
+
+function avatar_of(author: {id: string} | null | undefined): string | null {
+  return author ? authors[author.id]?.avatar ?? null : null;
+}
+
+function initial_of(author: {displayName: string | null} | null | undefined): string {
+  return Array.from(display_name(author))[0]?.toUpperCase() ?? '?';
+}
+
+function compact(value: number | undefined): string {
+  return formatCompactCount(value ?? 0, locale.value);
+}
+
+function filter_by_author(preset: OnlinePresetListItem) {
+  if (!preset.author || view.value !== 'browse') return;
+  author_filter.value = {id: preset.author.id, name: display_name(preset.author)};
+  reload();
+}
+
+/** 详情弹窗里点作者：关闭详情后只看该作者的预设（仅社区预设页）。 */
+function filter_by_author_from_detail(preset: OnlinePresetListItem) {
+  if (!preset.author || view.value !== 'browse') return;
+  close_detail();
+  filter_by_author(preset);
+}
+
+function clear_author_filter() {
+  author_filter.value = null;
+  reload();
+}
 // 登录走全局共享流程（与侧栏头像同一个登录窗口）；任一窗口登录/退出都会同步到这里。
 const {account: shared_account, startLogin: start_login, refreshAccount: refresh_shared_account} = useOnlineAccount();
-const account = ref<OnlineAccount | null>(shared_account.value);
+const account = ref<OnlineAccount | null>(!usePreviewFixtures
+  ? shared_account.value
+  : {id: PREVIEW_ACCOUNT_ID, email: null, displayName: '我（预览）'});
 watch(shared_account, (value, previous) => {
+  if (usePreviewFixtures) return;
   account.value = value;
   if (value?.id !== previous?.id && view.value === 'mine') reload();
 });
 const using_id = ref('');
 
 const expanded_id = ref('');
+/** 详情弹窗展示的预设；与评论共用 expanded_id，打开详情即加载评论。 */
+const detail_preset = computed(() => (items.value ?? []).find(item => item.id === expanded_id.value) ?? null);
+const detail_description_html = computed(() => renderMarkdownLite(detail_preset.value?.description));
 const comments = ref<OnlinePresetComment[]>([]);
 const comments_loading = ref(false);
 const comments_has_more = ref(false);
@@ -132,6 +251,49 @@ const publish_blocks = computed(() => PUBLISH_BLOCKS.map(([id, label]) => {
 function publish_selected(id: SnapshotBlock) {
   return publish_selection[id] && publish_blocks.value.some(block => block.id === id && block.available);
 }
+/** 详情弹窗的配置明细：读公开详情（不计使用次数），按区块列出该预设会修改的项。 */
+const detail_config_snapshot = ref<ApexConfigSnapshot | null>(null);
+const detail_config_loading = ref(false);
+const detail_config_error = ref('');
+let detail_config_request = 0;
+const detail_config_blocks = computed(() => {
+  const snapshot = detail_config_snapshot.value;
+  if (!snapshot) return [];
+  return PUBLISH_BLOCKS
+    .map(([id, label]) => ({id, label: t('apex.configSnapshot.' + label), rows: snapshotDetails(snapshot, id)}))
+    .filter(block => block.rows.length > 0);
+});
+const detail_config_count = computed(() => detail_config_blocks.value.reduce((sum, block) => sum + block.rows.length, 0));
+
+async function load_detail_config(id: string) {
+  const request_id = ++detail_config_request;
+  detail_config_snapshot.value = null;
+  detail_config_error.value = '';
+  if (!id) {
+    detail_config_loading.value = false;
+    return;
+  }
+  detail_config_loading.value = true;
+  try {
+    const payload = usePreviewFixtures ? onlinePresetPreviewPayload(id) : (await onlinePresetDetail(id)).payload;
+    const snapshot = parseApexConfigSnapshot(JSON.stringify(payload));
+    if (request_id === detail_config_request) detail_config_snapshot.value = snapshot;
+  } catch (error) {
+    if (request_id !== detail_config_request) return;
+    const code = error instanceof IpcCommandError ? error.code : undefined;
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    const text = onlinePresetErrorText(code, message);
+    detail_config_error.value = 'key' in text ? t(text.key) : text.text;
+  } finally {
+    if (request_id === detail_config_request) detail_config_loading.value = false;
+  }
+}
+// 版本更新后重新读取，保证明细与当前版本一致。
+watch(
+  () => detail_preset.value ? `${detail_preset.value.id}\n${detail_preset.value.version ?? 1}` : '',
+  key => { void load_detail_config(key.split('\n')[0]); },
+);
+
 const publish_has_changes = computed(() => publish_blocks.value.some(block => block.available));
 const can_publish_selection = computed(() => publish_blocks.value.some(block => publish_selected(block.id)));
 const publish_removed_device = computed(() => publish_removed.value.filter(item => item.reason === 'device').length);
@@ -139,6 +301,88 @@ const publish_removed_personal = computed(() => publish_removed.value.filter(ite
 const publish_title_clean = computed(() => cleanPublishText(publish_title.value, ONLINE_PRESET_TITLE_MAX));
 const can_submit_publish = computed(() => !publish_loading.value && can_publish_selection.value
   && (publish_mode.value === 'revise' ? Boolean(revise_target.value) : Boolean(publish_title_clean.value)));
+
+/** 发布与编辑对话框里的封面草稿：data URL 或 null；edit_cover_dirty 表示需要上传/移除。 */
+const publish_cover = ref<string | null>(null);
+const edit_cover = ref<string | null>(null);
+const edit_cover_dirty = ref(false);
+const cover_busy = ref(false);
+const cover_input = ref<HTMLInputElement | null>(null);
+let cover_target: 'publish' | 'edit' = 'publish';
+
+function pick_cover(target: 'publish' | 'edit') {
+  cover_target = target;
+  cover_input.value?.click();
+}
+
+async function on_cover_file(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) await apply_cover_file(cover_target, file);
+}
+
+/** 拖入封面框的图片：只取第一张图片文件，其余格式提示无效。 */
+const cover_drag_target = ref<'publish' | 'edit' | null>(null);
+
+function on_cover_dragover(target: 'publish' | 'edit', event: DragEvent) {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+  cover_drag_target.value = target;
+}
+
+function on_cover_dragleave(event: DragEvent) {
+  const current = event.currentTarget as HTMLElement | null;
+  if (current && event.relatedTarget instanceof Node && current.contains(event.relatedTarget)) return;
+  cover_drag_target.value = null;
+}
+
+async function on_cover_drop(target: 'publish' | 'edit', event: DragEvent) {
+  event.preventDefault();
+  cover_drag_target.value = null;
+  if (cover_busy.value) return;
+  const file = Array.from(event.dataTransfer?.files ?? []).find(item => item.type.startsWith('image/'));
+  if (!file) {
+    toast.error(t('apex.onlinePresets.coverInvalid'));
+    return;
+  }
+  await apply_cover_file(target, file);
+}
+
+async function apply_cover_file(target: 'publish' | 'edit', file: File) {
+  cover_target = target;
+  cover_busy.value = true;
+  try {
+    const dataUrl = await resizeCoverImage(file);
+    if (target === 'publish') publish_cover.value = dataUrl;
+    else {
+      edit_cover.value = dataUrl;
+      edit_cover_dirty.value = true;
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    toast.error(t(message === 'apex.onlinePresets.coverTooLarge' ? message : 'apex.onlinePresets.coverInvalid'));
+  } finally {
+    cover_busy.value = false;
+  }
+}
+
+function clear_cover(target: 'publish' | 'edit') {
+  if (target === 'publish') publish_cover.value = null;
+  else {
+    edit_cover.value = null;
+    edit_cover_dirty.value = true;
+  }
+}
+
+/** 上传或移除封面后同步卡片：直接用本地 data URL，不再回源下载。 */
+async function save_cover(id: string, image: string | null) {
+  const updated = await onlinePresetSetCover(id, image);
+  merge_detail(updated);
+  if (updated.coverVersion) cover_requests.add(`${id}@${updated.coverVersion}`);
+  covers[id] = image;
+}
 
 const report_open = ref(false);
 const report_target = ref('');
@@ -198,8 +442,51 @@ function format_date(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
+/** 卡片封面空间有限：两位年份（26/10/31）。 */
+function format_short_date(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {year: '2-digit', month: '2-digit', day: '2-digit'});
+}
+
 function display_name(author: {displayName: string | null} | null | undefined): string {
   return author?.displayName || t('apex.onlinePresets.anonymousAuthor');
+}
+
+function plain_description(preset: OnlinePresetListItem): string {
+  return markdownToPlainText(preset.description);
+}
+
+function open_detail(preset: OnlinePresetListItem) {
+  if (expanded_id.value === preset.id) return;
+  if (is_removed(preset)) {
+    invalidate_comments();
+    comments.value = [];
+    expanded_id.value = preset.id;
+    return;
+  }
+  void toggle_comments(preset);
+}
+
+function close_detail() {
+  invalidate_comments();
+  expanded_id.value = '';
+}
+
+/** 说明中的链接交给系统浏览器；不在打开白名单内时改为复制链接。 */
+async function on_markdown_click(event: MouseEvent) {
+  const link = (event.target as HTMLElement | null)?.closest('a[data-href]');
+  if (!link) return;
+  event.preventDefault();
+  const href = link.getAttribute('data-href') ?? '';
+  try {
+    await openUrl(href);
+  } catch {
+    try {
+      await writeText(href);
+      toast.info(t('apex.onlinePresets.linkCopied'));
+    } catch (error) {
+      toast_error(error);
+    }
+  }
 }
 
 function is_removed(preset: OnlinePresetListItem): boolean {
@@ -231,7 +518,14 @@ function toast_error(error: unknown) {
 }
 
 async function load_list(cursor?: string) {
-  if (!isTauriRuntime) return;
+  if (usePreviewFixtures) {
+    // 浏览器预览：用示例数据渲染列表，便于在 Vite 中检查布局。
+    if (cursor) return;
+    items.value = onlinePresetPreviewList(view.value, keyword.value, sort.value, author_filter.value?.id);
+    searched_keyword.value = view.value === 'mine' ? '' : keyword.value.trim();
+    has_more.value = false;
+    return;
+  }
   const generation = list_generation;
   const request_id = ++list_request_id;
   const mine = view.value === 'mine';
@@ -250,6 +544,7 @@ async function load_list(cursor?: string) {
         sort: sort.value,
         cursor,
         limit: PAGE_SIZE,
+        author: author_filter.value?.id,
       });
     if (generation !== list_generation || request_id !== list_request_id) return;
     items.value = cursor ? [...items.value, ...page] : page;
@@ -271,6 +566,7 @@ function reload() {
 }
 
 function switch_view() {
+  author_filter.value = null;
   items.value = [];
   has_more.value = false;
   reload();
@@ -411,6 +707,10 @@ async function toggle_comments(preset: OnlinePresetListItem) {
   comment_body.value = '';
   reply_to_id.value = '';
   reply_to_name.value = '';
+  if (usePreviewFixtures) {
+    comments.value = onlinePresetPreviewComments(preset.id);
+    return;
+  }
   comments_loading.value = true;
   try {
     const next_comments = await onlinePresetComments(preset.id);
@@ -539,6 +839,7 @@ function open_publish() {
   revise_target.value = null;
   publish_title.value = '';
   publish_description.value = '';
+  publish_cover.value = null;
   reset_publish_selection();
   publish_open.value = true;
   void load_publish_preview();
@@ -617,9 +918,17 @@ async function submit_publish() {
     }
     const published = await onlinePresetPublish({
       title: publish_title_clean.value,
-      description: cleanPublishText(publish_description.value, ONLINE_PRESET_DESCRIPTION_MAX) || undefined,
+      description: cleanPublishMultiline(publish_description.value, ONLINE_PRESET_DESCRIPTION_MAX) || undefined,
       payload: snapshot,
     });
+    if (publish_cover.value) {
+      // 封面失败不影响已发布的预设，作者可以稍后在「编辑」里重新设置。
+      try {
+        await onlinePresetSetCover(published.id, publish_cover.value);
+      } catch (error) {
+        toast_error(error);
+      }
+    }
     toast.success(t('apex.onlinePresets.publishSuccess'));
     publish_open.value = false;
     void share_preset(published);
@@ -635,6 +944,8 @@ function open_edit(preset: OnlinePresetListItem) {
   edit_target.value = preset;
   edit_title.value = preset.title;
   edit_description.value = preset.description ?? '';
+  edit_cover.value = cover_of(preset);
+  edit_cover_dirty.value = false;
   edit_open.value = true;
 }
 
@@ -647,9 +958,10 @@ async function submit_edit() {
     const updated = await onlinePresetUpdateInfo({
       id: target.id,
       title,
-      description: cleanPublishText(edit_description.value, ONLINE_PRESET_DESCRIPTION_MAX) || undefined,
+      description: cleanPublishMultiline(edit_description.value, ONLINE_PRESET_DESCRIPTION_MAX) || undefined,
     });
     merge_detail(updated);
+    if (edit_cover_dirty.value) await save_cover(target.id, edit_cover.value);
     toast.success(t('apex.onlinePresets.editSuccess'));
     edit_open.value = false;
   } catch (error) {
@@ -790,6 +1102,19 @@ async function submit_report() {
           <v-btn size="small" value="latest">{{ t('apex.onlinePresets.sortLatest') }}</v-btn>
           <v-btn size="small" value="popular">{{ t('apex.onlinePresets.sortPopular') }}</v-btn>
         </v-btn-toggle>
+        <v-chip
+          v-if="author_filter"
+          class="online-presets-author-chip"
+          size="small"
+          color="primary"
+          variant="tonal"
+          closable
+          prepend-icon="mdi-account-outline"
+          :close-label="t('apex.onlinePresets.authorFilterClear')"
+          @click:close="clear_author_filter"
+        >
+          {{ t('apex.onlinePresets.authorFilter', {name: author_filter.name}) }}
+        </v-chip>
       </template>
       <v-btn
         icon="mdi-refresh"
@@ -860,7 +1185,8 @@ async function submit_report() {
         </v-btn>
       </div>
       <div v-else-if="loading && !items.length" class="online-presets-skeletons" aria-busy="true">
-        <div v-for="index in 3" :key="index" class="online-preset-skeleton">
+        <div v-for="index in 6" :key="index" class="online-preset-skeleton">
+          <span class="online-preset-skeleton-line is-cover"/>
           <span class="online-preset-skeleton-line is-title"/>
           <span class="online-preset-skeleton-line is-chips"/>
           <span class="online-preset-skeleton-line is-meta"/>
@@ -878,313 +1204,243 @@ async function submit_report() {
           v-for="preset in items"
           :key="preset.id"
           class="online-preset-card"
-          :class="{'is-expanded': expanded_id === preset.id, 'is-removed': is_removed(preset)}"
+          :class="{'is-active': expanded_id === preset.id, 'is-removed': is_removed(preset)}"
+          tabindex="0"
+          :aria-label="t('apex.onlinePresets.openDetail', {title: preset.title})"
+          @click="open_detail(preset)"
+          @keydown.enter.self.prevent="open_detail(preset)"
         >
-          <div class="online-preset-top">
-            <div class="online-preset-main">
-              <div class="online-preset-title-row">
-                <h3 class="online-preset-title" :title="preset.title">{{ preset.title }}</h3>
-                <span
-                  v-if="view === 'mine' || (preset.version ?? 1) > 1"
-                  class="online-preset-badge"
-                  :title="preset.versionNote || undefined"
-                >
-                  {{ t('apex.onlinePresets.versionLabel', {version: preset.version ?? 1}) }}
-                </span>
-                <span v-if="is_removed(preset)" class="online-preset-badge" :class="{'is-warning': preset.moderated}">
-                  {{ preset.moderated ? t('apex.onlinePresets.statusModerated') : t('apex.onlinePresets.statusRemoved') }}
-                </span>
-              </div>
-              <div class="online-preset-scopes">
-                <span
-                  v-for="scope in preset.scopes"
-                  :key="scope"
-                  class="online-preset-scope"
-                >
-                  <v-icon :icon="scope_icon(scope)" size="12"/>
-                  {{ scope_label(scope) }}
-                </span>
-              </div>
-              <p v-if="preset.description" class="online-preset-desc">{{ preset.description }}</p>
-            </div>
-            <v-btn
-              v-if="view === 'mine'"
-              color="primary"
-              variant="tonal"
-              size="small"
-              prepend-icon="mdi-cloud-upload-outline"
-              class="online-preset-use"
-              :disabled="is_removed(preset)"
-              :title="is_removed(preset) ? t('apex.onlinePresets.reviseNeedRestore') : t('apex.onlinePresets.reviseTip')"
-              @click="open_revise(preset)"
+          <div class="online-preset-cover" :style="fallback_style(preset)">
+            <img
+              v-if="cover_of(preset)"
+              class="online-preset-cover-img"
+              :src="cover_of(preset) ?? undefined"
+              alt=""
+              decoding="async"
             >
-              {{ t('apex.onlinePresets.reviseAction') }}
-            </v-btn>
-            <v-btn
-              v-else
-              color="primary"
-              variant="tonal"
-              size="small"
-              prepend-icon="mdi-application-import"
-              class="online-preset-use"
-              :loading="using_id === preset.id"
-              :disabled="Boolean(using_id) && using_id !== preset.id"
-              :title="t('apex.onlinePresets.useTip')"
-              @click="use_preset(preset)"
-            >
-              {{ t('apex.onlinePresets.useAction') }}
-            </v-btn>
-          </div>
-
-          <div class="online-preset-footer">
-            <span v-if="view === 'browse'" class="online-preset-stat">
-              <v-icon icon="mdi-account-outline" size="13"/>
-              {{ display_name(preset.author) }}
+            <span v-else class="online-preset-cover-fallback" aria-hidden="true">
+              <ApexLegendsIcon class="online-preset-cover-logo" :size="34"/>
             </span>
-            <span class="online-preset-stat" :title="t('apex.onlinePresets.updatedAt')">
-              <v-icon icon="mdi-calendar-blank-outline" size="13"/>
-              {{ format_date(view === 'mine' ? preset.updatedAt : preset.createdAt) }}
+            <span class="online-preset-cover-badges">
+              <span
+                v-if="view === 'mine' || (preset.version ?? 1) > 1"
+                class="online-preset-badge is-version"
+                :title="preset.versionNote || undefined"
+              >
+                {{ t('apex.onlinePresets.versionLabel', {version: preset.version ?? 1}) }}
+              </span>
+              <span v-if="is_removed(preset)" class="online-preset-badge" :class="{'is-warning': preset.moderated}">
+                {{ preset.moderated ? t('apex.onlinePresets.statusModerated') : t('apex.onlinePresets.statusRemoved') }}
+              </span>
             </span>
-            <span class="online-preset-stat">
-              <v-icon icon="mdi-download" size="13"/>
-              {{ t('apex.onlinePresets.usageCount', {count: preset.usageCount}) }}
+            <span class="online-preset-cover-actions" @click.stop @keydown.stop>
+              <v-btn
+                v-if="!is_removed(preset)"
+                icon="mdi-share-variant-outline"
+                size="small"
+                variant="text"
+                density="compact"
+                class="online-preset-cover-btn"
+                :title="t('apex.onlinePresets.shareTitle')"
+                :aria-label="t('apex.onlinePresets.shareAction')"
+                @click="share_preset(preset)"
+              />
+              <v-menu
+                v-if="view === 'mine' || is_own(preset) || (account && preset.author?.id !== account.id)"
+                location="bottom end"
+              >
+                <template #activator="{props: menu_props}">
+                  <v-btn
+                    v-bind="menu_props"
+                    icon="mdi-dots-horizontal"
+                    size="small"
+                    variant="text"
+                    density="compact"
+                    class="online-preset-cover-btn"
+                    :title="t('apex.onlinePresets.moreActions')"
+                    :aria-label="t('apex.onlinePresets.moreActions')"
+                  />
+                </template>
+                <v-list density="compact" class="online-preset-menu">
+                  <template v-if="view === 'mine' || is_own(preset)">
+                    <v-list-item
+                      v-if="view !== 'mine'"
+                      prepend-icon="mdi-cloud-upload-outline"
+                      :title="t('apex.onlinePresets.reviseAction')"
+                      :disabled="is_removed(preset)"
+                      @click="open_revise(preset)"
+                    />
+                    <v-list-item
+                      prepend-icon="mdi-pencil-outline"
+                      :title="t('apex.onlinePresets.editAction')"
+                      @click="open_edit(preset)"
+                    />
+                    <v-list-item
+                      prepend-icon="mdi-history"
+                      :title="t('apex.onlinePresets.versionsAction')"
+                      @click="open_versions(preset)"
+                    />
+                    <v-list-item
+                      v-if="is_removed(preset)"
+                      prepend-icon="mdi-archive-arrow-up-outline"
+                      :title="t('apex.onlinePresets.restoreAction')"
+                      :subtitle="preset.moderated ? t('apex.onlinePresets.restoreModerated') : undefined"
+                      :disabled="preset.moderated || status_busy_id === preset.id"
+                      @click="restore_preset(preset)"
+                    />
+                    <v-list-item
+                      v-else
+                      prepend-icon="mdi-archive-arrow-down-outline"
+                      :title="t('apex.onlinePresets.removeAction')"
+                      :disabled="status_busy_id === preset.id"
+                      @click="open_remove(preset)"
+                    />
+                  </template>
+                  <v-list-item
+                    v-else
+                    prepend-icon="mdi-flag-outline"
+                    :title="t('apex.onlinePresets.reportAction')"
+                    @click="open_report(preset)"
+                  />
+                </v-list>
+              </v-menu>
             </span>
-            <span class="online-preset-footer-actions">
+            <span class="online-preset-cover-stats">
+              <span class="online-preset-cover-stat" :title="t('apex.onlinePresets.usageCount', {count: preset.usageCount})">
+                <v-icon icon="mdi-download" size="13"/>
+                {{ compact(preset.usageCount) }}
+              </span>
               <button
                 type="button"
-                class="online-preset-link"
+                class="online-preset-cover-stat online-preset-cover-like"
                 :class="{'is-liked': preset.liked}"
                 :aria-pressed="preset.liked === true"
                 :disabled="is_removed(preset)"
-                :title="t('apex.onlinePresets.likeAction')"
-                @click="toggle_like('preset', preset)"
+                :title="t('apex.onlinePresets.likeAction') + ' · ' + t('apex.onlinePresets.likeCount', {count: preset.likeCount ?? 0})"
+                @click.stop="toggle_like('preset', preset)"
               >
                 <v-icon :icon="preset.liked ? 'mdi-heart' : 'mdi-heart-outline'" size="13"/>
-                {{ preset.likeCount ?? 0 }}
+                {{ compact(preset.likeCount ?? 0) }}
               </button>
-              <button
-                type="button"
-                class="online-preset-link"
-                :class="{'is-active': expanded_id === preset.id}"
-                :aria-expanded="expanded_id === preset.id"
-                :disabled="is_removed(preset)"
-                :title="t('apex.onlinePresets.toggleComments')"
-                @click="toggle_comments(preset)"
-              >
+              <span class="online-preset-cover-stat" :title="t('apex.onlinePresets.commentCount', {count: preset.commentCount})">
                 <v-icon icon="mdi-comment-outline" size="13"/>
-                {{ t('apex.onlinePresets.commentCount', {count: preset.commentCount}) }}
+                {{ compact(preset.commentCount) }}
+              </span>
+              <span class="online-preset-cover-scopes">
                 <v-icon
-                  :icon="expanded_id === preset.id ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+                  v-for="scope in preset.scopes"
+                  :key="scope"
+                  class="online-preset-cover-scope"
+                  :icon="scope_icon(scope)"
+                  :title="scope_label(scope)"
+                  :aria-label="scope_label(scope)"
+                  aria-hidden="false"
+                  role="img"
                   size="13"
                 />
-              </button>
-              <template v-if="view === 'mine' || is_own(preset)">
-                <button
-                  v-if="view !== 'mine'"
-                  type="button"
-                  class="online-preset-link"
-                  :title="t('apex.onlinePresets.reviseTip')"
-                  @click="open_revise(preset)"
-                >
-                  <v-icon icon="mdi-cloud-upload-outline" size="13"/>
-                  {{ t('apex.onlinePresets.reviseAction') }}
-                </button>
-                <button type="button" class="online-preset-link" @click="open_edit(preset)">
-                  <v-icon icon="mdi-pencil-outline" size="13"/>
-                  {{ t('apex.onlinePresets.editAction') }}
-                </button>
-                <button type="button" class="online-preset-link" @click="open_versions(preset)">
-                  <v-icon icon="mdi-history" size="13"/>
-                  {{ t('apex.onlinePresets.versionsAction') }}
-                </button>
-                <button
-                  v-if="is_removed(preset)"
-                  type="button"
-                  class="online-preset-link"
-                  :disabled="preset.moderated || status_busy_id === preset.id"
-                  :title="preset.moderated ? t('apex.onlinePresets.restoreModerated') : undefined"
-                  @click="restore_preset(preset)"
-                >
-                  <v-icon icon="mdi-archive-arrow-up-outline" size="13"/>
-                  {{ t('apex.onlinePresets.restoreAction') }}
-                </button>
-                <button
-                  v-else
-                  type="button"
-                  class="online-preset-link"
-                  :disabled="status_busy_id === preset.id"
-                  @click="open_remove(preset)"
-                >
-                  <v-icon icon="mdi-archive-arrow-down-outline" size="13"/>
-                  {{ t('apex.onlinePresets.removeAction') }}
-                </button>
-              </template>
-              <button
-                v-if="!is_removed(preset)"
-                type="button"
-                class="online-preset-link"
-                :title="t('apex.onlinePresets.shareTitle')"
-                @click="share_preset(preset)"
-              >
-                <v-icon icon="mdi-share-variant-outline" size="13"/>
-                {{ t('apex.onlinePresets.shareAction') }}
-              </button>
-              <button
-                v-if="account && view === 'browse' && preset.author?.id !== account.id"
-                type="button"
-                class="online-preset-link is-report"
-                @click="open_report(preset)"
-              >
-                <v-icon icon="mdi-flag-outline" size="13"/>
-                {{ t('apex.onlinePresets.reportAction') }}
-              </button>
+              </span>
+              <span class="online-preset-cover-date" :title="t('apex.onlinePresets.updatedAt')">
+                {{ format_short_date(view === 'mine' ? preset.updatedAt : preset.createdAt) }}
+              </span>
             </span>
           </div>
 
-          <v-expand-transition>
-            <div v-if="expanded_id === preset.id" class="online-preset-comments">
-              <div v-if="comments_loading" class="online-presets-loading">
-                <v-progress-circular indeterminate size="18" width="2" color="primary"/>
-              </div>
-              <template v-else>
-                <p v-if="!comments.length" class="online-preset-muted">
-                  {{ t('apex.onlinePresets.commentEmpty') }}
-                </p>
-                <div
-                  v-for="comment in comments"
-                  :key="comment.id"
-                  class="online-preset-comment"
-                  :class="{'is-reply-target': reply_to_id === comment.id}"
-                >
-                  <div class="online-preset-comment-head">
-                    <span class="online-preset-comment-author">{{ display_name(comment.author) }}</span>
-                    <span class="online-preset-comment-date">{{ format_date(comment.createdAt) }}</span>
-                    <span class="online-preset-comment-actions">
-                      <button
-                        type="button"
-                        class="online-preset-link"
-                        :class="{'is-liked': comment.liked}"
-                        :aria-pressed="comment.liked === true"
-                        :title="t('apex.onlinePresets.likeAction')"
-                        @click="toggle_like('comment', comment)"
-                      >
-                        <v-icon :icon="comment.liked ? 'mdi-heart' : 'mdi-heart-outline'" size="12"/>
-                        {{ comment.likeCount ?? 0 }}
-                      </button>
-                      <button
-                        v-if="account"
-                        type="button"
-                        class="online-preset-link"
-                        @click="start_reply(comment)"
-                      >
-                        <v-icon icon="mdi-reply" size="12"/>
-                        {{ t('apex.onlinePresets.replyAction') }}
-                      </button>
-                    </span>
-                  </div>
-                  <p class="online-preset-comment-body">{{ comment.body }}</p>
-                  <div
-                    v-for="child in comment.children ?? []"
-                    :key="child.id"
-                    class="online-preset-comment online-preset-comment--child"
-                  >
-                    <div class="online-preset-comment-head">
-                      <span class="online-preset-comment-author">{{ display_name(child.author) }}</span>
-                      <span class="online-preset-comment-date">{{ format_date(child.createdAt) }}</span>
-                      <span class="online-preset-comment-actions">
-                        <button
-                          type="button"
-                          class="online-preset-link"
-                          :class="{'is-liked': child.liked}"
-                          :aria-pressed="child.liked === true"
-                          :title="t('apex.onlinePresets.likeAction')"
-                          @click="toggle_like('comment', child)"
-                        >
-                          <v-icon :icon="child.liked ? 'mdi-heart' : 'mdi-heart-outline'" size="12"/>
-                          {{ child.likeCount ?? 0 }}
-                        </button>
-                        <button
-                          v-if="account"
-                          type="button"
-                          class="online-preset-link"
-                          @click="start_reply(child, comment)"
-                        >
-                          <v-icon icon="mdi-reply" size="12"/>
-                          {{ t('apex.onlinePresets.replyAction') }}
-                        </button>
-                      </span>
-                    </div>
-                    <p class="online-preset-comment-body">{{ child.body }}</p>
-                  </div>
+          <div class="online-preset-body">
+            <h3 class="online-preset-title" :title="preset.title">{{ preset.title }}</h3>
+            <p class="online-preset-desc">
+              {{ plain_description(preset) || t('apex.onlinePresets.noDescription') }}
+            </p>
+
+            <div class="online-preset-meta">
+              <v-menu
+                v-if="view === 'browse' && preset.author"
+                open-on-hover
+                :open-delay="350"
+                :close-delay="120"
+                location="top start"
+                offset="6"
+              >
+                <template #activator="{props: menu_props}">
                   <button
-                    v-if="comment.childrenHasMore === true"
+                    v-bind="menu_props"
                     type="button"
-                    class="online-preset-link online-preset-more-replies"
-                    :disabled="replies_loading_id === comment.id"
-                    @click="load_more_replies(comment)"
+                    class="online-preset-author"
+                    :title="t('apex.onlinePresets.onlyThisAuthor')"
+                    @click.stop="filter_by_author(preset)"
                   >
-                    <v-icon icon="mdi-chevron-down" size="12"/>
-                    {{ t('apex.onlinePresets.loadMoreReplies') }}
+                    <span class="online-preset-avatar">
+                      <img v-if="avatar_of(preset.author)" :src="avatar_of(preset.author) ?? undefined" alt="">
+                      <template v-else>{{ initial_of(preset.author) }}</template>
+                    </span>
+                    <span class="online-preset-author-name">{{ display_name(preset.author) }}</span>
                   </button>
-                </div>
-                <div v-if="comments_has_more" class="online-presets-more">
+                </template>
+                <div class="online-preset-author-card">
+                  <div class="online-preset-author-card-head">
+                    <span class="online-preset-avatar is-large">
+                      <img v-if="avatar_of(preset.author)" :src="avatar_of(preset.author) ?? undefined" alt="">
+                      <template v-else>{{ initial_of(preset.author) }}</template>
+                    </span>
+                    <strong>{{ display_name(preset.author) }}</strong>
+                  </div>
+                  <dl class="online-preset-author-stats">
+                    <div>
+                      <dt>{{ t('apex.onlinePresets.authorPresets') }}</dt>
+                      <dd>{{ authors[preset.author.id] ? compact(authors[preset.author.id]?.presetCount) : '–' }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ t('apex.onlinePresets.authorUsage') }}</dt>
+                      <dd>{{ authors[preset.author.id] ? compact(authors[preset.author.id]?.usageCount) : '–' }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ t('apex.onlinePresets.authorLikes') }}</dt>
+                      <dd>{{ authors[preset.author.id] ? compact(authors[preset.author.id]?.likeCount) : '–' }}</dd>
+                    </div>
+                  </dl>
                   <v-btn
-                    variant="text"
+                    v-if="author_filter?.id !== preset.author.id"
+                    block
+                    variant="tonal"
+                    color="primary"
                     size="small"
-                    prepend-icon="mdi-chevron-down"
-                    :loading="comments_more_loading"
-                    @click="load_more_comments"
+                    prepend-icon="mdi-filter-variant"
+                    @click="filter_by_author(preset)"
                   >
-                    {{ t('apex.onlinePresets.loadMoreComments') }}
+                    {{ t('apex.onlinePresets.onlyThisAuthor') }}
                   </v-btn>
                 </div>
-              </template>
-
-              <div v-if="account" class="online-preset-comment-editor">
-                <span v-if="reply_to_id" class="online-preset-replying">
-                  <v-icon icon="mdi-reply" size="12"/>
-                  {{ t('apex.onlinePresets.replying', {name: reply_to_name}) }}
-                  <button type="button" class="online-preset-link" @click="cancel_reply">
-                    {{ t('common.cancel') }}
-                  </button>
-                </span>
-                <v-text-field
-                  v-model="comment_body"
-                  class="online-preset-comment-input"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  maxlength="1000"
-                  :placeholder="t('apex.onlinePresets.commentPlaceholder')"
-                  @keyup.enter="submit_comment"
-                />
+              </v-menu>
+              <span class="online-preset-meta-end">
                 <v-btn
+                  v-if="view === 'mine'"
                   color="primary"
                   variant="tonal"
                   size="small"
-                  prepend-icon="mdi-send"
-                  class="online-preset-comment-send"
-                  :loading="comment_sending"
-                  :disabled="!comment_body.trim()"
-                  @click="submit_comment"
+                  prepend-icon="mdi-cloud-upload-outline"
+                  class="online-preset-use"
+                  :disabled="is_removed(preset)"
+                  :title="is_removed(preset) ? t('apex.onlinePresets.reviseNeedRestore') : t('apex.onlinePresets.reviseTip')"
+                  @click.stop="open_revise(preset)"
                 >
-                  {{ t('apex.onlinePresets.commentSubmit') }}
+                  {{ t('apex.onlinePresets.reviseShort') }}
                 </v-btn>
-              </div>
-              <p v-else class="online-preset-muted online-preset-login-row">
-                <span>{{ t('apex.onlinePresets.commentNeedLogin') }}</span>
                 <v-btn
+                  v-else
                   color="primary"
-                  variant="text"
+                  variant="tonal"
                   size="small"
-                  class="online-preset-login-link"
-                  @click="start_login"
+                  prepend-icon="mdi-tray-arrow-down"
+                  class="online-preset-use"
+                  :loading="using_id === preset.id"
+                  :disabled="Boolean(using_id) && using_id !== preset.id"
+                  :title="t('apex.onlinePresets.useTip')"
+                  @click.stop="use_preset(preset)"
                 >
-                  {{ t('settings.onlineAccountLogin') }}
+                  {{ t('apex.onlinePresets.useAction') }}
                 </v-btn>
-              </p>
+              </span>
             </div>
-          </v-expand-transition>
+          </div>
         </li>
       </ul>
 
@@ -1200,6 +1456,375 @@ async function submit_report() {
         </v-btn>
       </div>
     </div>
+
+    <v-dialog
+      :model-value="Boolean(detail_preset)"
+      max-width="880"
+      scrollable
+      @update:model-value="value => { if (!value) close_detail(); }"
+    >
+      <v-card v-if="detail_preset" class="online-preset-detail">
+        <div class="online-preset-detail-scroll">
+          <div class="online-preset-detail-hero">
+            <div class="online-preset-detail-cover" :style="fallback_style(detail_preset)">
+              <img v-if="cover_of(detail_preset)" :src="cover_of(detail_preset) ?? undefined" alt="">
+              <span v-else class="online-preset-cover-fallback is-large" aria-hidden="true">
+                <ApexLegendsIcon class="online-preset-cover-logo" :size="64"/>
+              </span>
+            </div>
+            <div class="online-preset-detail-info">
+              <h2 class="online-preset-detail-title">{{ detail_preset.title }}</h2>
+              <div class="online-preset-detail-author">
+                <template v-if="detail_preset.author">
+                  <v-menu
+                    open-on-hover
+                    :open-delay="350"
+                    :close-delay="120"
+                    location="bottom start"
+                    offset="6"
+                  >
+                    <template #activator="{props: menu_props}">
+                      <button
+                        v-bind="menu_props"
+                        type="button"
+                        class="online-preset-author is-detail"
+                        :title="view === 'browse' ? t('apex.onlinePresets.onlyThisAuthor') : undefined"
+                        @click="filter_by_author_from_detail(detail_preset)"
+                      >
+                        <span class="online-preset-avatar">
+                          <img v-if="avatar_of(detail_preset.author)" :src="avatar_of(detail_preset.author) ?? undefined" alt="">
+                          <template v-else>{{ initial_of(detail_preset.author) }}</template>
+                        </span>
+                        <span class="online-preset-author-name online-preset-detail-author-name">{{ display_name(detail_preset.author) }}</span>
+                      </button>
+                    </template>
+                    <div class="online-preset-author-card">
+                      <div class="online-preset-author-card-head">
+                        <span class="online-preset-avatar is-large">
+                          <img v-if="avatar_of(detail_preset.author)" :src="avatar_of(detail_preset.author) ?? undefined" alt="">
+                          <template v-else>{{ initial_of(detail_preset.author) }}</template>
+                        </span>
+                        <strong>{{ display_name(detail_preset.author) }}</strong>
+                      </div>
+                      <dl class="online-preset-author-stats">
+                        <div>
+                          <dt>{{ t('apex.onlinePresets.authorPresets') }}</dt>
+                          <dd>{{ authors[detail_preset.author.id] ? compact(authors[detail_preset.author.id]?.presetCount) : '–' }}</dd>
+                        </div>
+                        <div>
+                          <dt>{{ t('apex.onlinePresets.authorUsage') }}</dt>
+                          <dd>{{ authors[detail_preset.author.id] ? compact(authors[detail_preset.author.id]?.usageCount) : '–' }}</dd>
+                        </div>
+                        <div>
+                          <dt>{{ t('apex.onlinePresets.authorLikes') }}</dt>
+                          <dd>{{ authors[detail_preset.author.id] ? compact(authors[detail_preset.author.id]?.likeCount) : '–' }}</dd>
+                        </div>
+                      </dl>
+                      <v-btn
+                        v-if="view === 'browse' && author_filter?.id !== detail_preset.author.id"
+                        block
+                        variant="tonal"
+                        color="primary"
+                        size="small"
+                        prepend-icon="mdi-filter-variant"
+                        @click="filter_by_author_from_detail(detail_preset)"
+                      >
+                        {{ t('apex.onlinePresets.onlyThisAuthor') }}
+                      </v-btn>
+                    </div>
+                  </v-menu>
+                  <span aria-hidden="true">·</span>
+                </template>
+                <span>{{ format_date(view === 'mine' ? detail_preset.updatedAt : detail_preset.createdAt) }}</span>
+                <span
+                  v-if="(detail_preset.version ?? 1) > 1"
+                  class="online-preset-detail-version"
+                  :title="detail_preset.versionNote || undefined"
+                >
+                  · {{ t('apex.onlinePresets.versionLabel', {version: detail_preset.version ?? 1}) }}
+                </span>
+              </div>
+              <div class="online-preset-scopes is-wrap">
+                <span v-for="scope in detail_preset.scopes" :key="scope" class="online-preset-scope">
+                  <v-icon :icon="scope_icon(scope)" size="12"/>
+                  {{ scope_label(scope) }}
+                </span>
+              </div>
+              <div class="online-preset-detail-stats">
+                <span class="online-preset-stat" :title="t('apex.onlinePresets.usageCount', {count: detail_preset.usageCount})">
+                  <v-icon icon="mdi-download" size="14"/>
+                  {{ compact(detail_preset.usageCount) }}
+                </span>
+                <button
+                  type="button"
+                  class="online-preset-link"
+                  :class="{'is-liked': detail_preset.liked}"
+                  :aria-pressed="detail_preset.liked === true"
+                  :disabled="is_removed(detail_preset)"
+                  :title="t('apex.onlinePresets.likeAction')"
+                  @click="toggle_like('preset', detail_preset)"
+                >
+                  <v-icon :icon="detail_preset.liked ? 'mdi-heart' : 'mdi-heart-outline'" size="14"/>
+                  {{ compact(detail_preset.likeCount ?? 0) }}
+                </button>
+                <span class="online-preset-stat" :title="t('apex.onlinePresets.commentCount', {count: detail_preset.commentCount})">
+                  <v-icon icon="mdi-comment-outline" size="14"/>
+                  {{ compact(detail_preset.commentCount) }}
+                </span>
+              </div>
+              <div class="online-preset-detail-actions">
+                <v-btn
+                  v-if="!is_removed(detail_preset)"
+                  variant="text"
+                  prepend-icon="mdi-share-variant-outline"
+                  class="online-preset-detail-btn"
+                  :title="t('apex.onlinePresets.shareTitle')"
+                  @click="share_preset(detail_preset)"
+                >
+                  {{ t('apex.onlinePresets.shareAction') }}
+                </v-btn>
+                <v-btn
+                  v-if="view === 'mine' || is_own(detail_preset)"
+                  variant="text"
+                  prepend-icon="mdi-pencil-outline"
+                  class="online-preset-detail-btn"
+                  @click="open_edit(detail_preset)"
+                >
+                  {{ t('apex.onlinePresets.editAction') }}
+                </v-btn>
+                <v-btn
+                  v-if="view === 'mine'"
+                  color="primary"
+                  variant="flat"
+                  prepend-icon="mdi-cloud-upload-outline"
+                  class="online-preset-detail-btn"
+                  :disabled="is_removed(detail_preset)"
+                  :title="is_removed(detail_preset) ? t('apex.onlinePresets.reviseNeedRestore') : t('apex.onlinePresets.reviseTip')"
+                  @click="open_revise(detail_preset)"
+                >
+                  {{ t('apex.onlinePresets.reviseAction') }}
+                </v-btn>
+                <v-btn
+                  v-else
+                  color="primary"
+                  variant="flat"
+                  prepend-icon="mdi-tray-arrow-down"
+                  class="online-preset-detail-btn"
+                  :loading="using_id === detail_preset.id"
+                  :disabled="Boolean(using_id) && using_id !== detail_preset.id"
+                  :title="t('apex.onlinePresets.useTip')"
+                  @click="use_preset(detail_preset)"
+                >
+                  {{ t('apex.onlinePresets.useAction') }}
+                </v-btn>
+              </div>
+            </div>
+            <v-btn
+              class="online-preset-detail-close"
+              icon="mdi-close"
+              variant="text"
+              size="small"
+              :aria-label="t('common.close')"
+              @click="close_detail"
+            />
+          </div>
+
+          <section class="online-preset-detail-section">
+            <h3 class="online-preset-detail-heading">{{ t('apex.onlinePresets.detailDescription') }}</h3>
+            <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdownLite 先整体转义，只输出白名单标签 -->
+            <div v-if="detail_preset.description" class="online-preset-markdown md-markdown" @click="on_markdown_click" v-html="detail_description_html"/>
+            <p v-else class="online-preset-muted">{{ t('apex.onlinePresets.noDescription') }}</p>
+            <p v-if="detail_preset.versionNote" class="online-preset-detail-note">
+              <v-icon icon="mdi-history" size="13"/>
+              {{ t('apex.onlinePresets.versionLabel', {version: detail_preset.version ?? 1}) }} · {{ detail_preset.versionNote }}
+            </p>
+          </section>
+
+          <section class="online-preset-detail-section">
+            <h3 class="online-preset-detail-heading">
+              {{ t('apex.onlinePresets.detailConfig') }}
+              <span v-if="detail_config_count" class="online-preset-detail-count">
+                {{ t('apex.onlinePresets.detailConfigCount', {count: detail_config_count}) }}
+              </span>
+            </h3>
+            <p v-if="detail_config_loading" class="online-preset-muted">{{ t('apex.onlinePresets.detailConfigLoading') }}</p>
+            <p v-else-if="detail_config_error" class="online-preset-muted">{{ detail_config_error }}</p>
+            <p v-else-if="!detail_config_blocks.length" class="online-preset-muted">{{ t('apex.onlinePresets.detailConfigEmpty') }}</p>
+            <template v-else>
+              <div class="online-preset-detail-config">
+                <ApexSnapshotSection
+                  v-for="block in detail_config_blocks"
+                  :key="block.id"
+                  readonly
+                  :title="block.label"
+                  :rows="block.rows"
+                />
+              </div>
+              <p class="online-preset-detail-note">
+                <v-icon icon="mdi-information-outline" size="13"/>
+                {{ t('apex.onlinePresets.detailConfigHint') }}
+              </p>
+            </template>
+          </section>
+
+          <section v-if="!is_removed(detail_preset)" class="online-preset-detail-section online-preset-comments">
+            <h3 class="online-preset-detail-heading">
+              {{ t('apex.onlinePresets.detailComments', {count: detail_preset.commentCount}) }}
+            </h3>
+            <div v-if="comments_loading" class="online-presets-loading">
+              <v-progress-circular indeterminate size="18" width="2" color="primary"/>
+            </div>
+            <template v-else>
+              <p v-if="!comments.length" class="online-preset-muted">
+                {{ t('apex.onlinePresets.commentEmpty') }}
+              </p>
+              <div
+                v-for="comment in comments"
+                :key="comment.id"
+                class="online-preset-comment"
+                :class="{'is-reply-target': reply_to_id === comment.id}"
+              >
+                <div class="online-preset-comment-head">
+                  <span class="online-preset-comment-author">{{ display_name(comment.author) }}</span>
+                  <span class="online-preset-comment-date">{{ format_date(comment.createdAt) }}</span>
+                  <span class="online-preset-comment-actions">
+                    <button
+                      type="button"
+                      class="online-preset-link"
+                      :class="{'is-liked': comment.liked}"
+                      :aria-pressed="comment.liked === true"
+                      :title="t('apex.onlinePresets.likeAction')"
+                      @click="toggle_like('comment', comment)"
+                    >
+                      <v-icon :icon="comment.liked ? 'mdi-heart' : 'mdi-heart-outline'" size="12"/>
+                      {{ comment.likeCount ?? 0 }}
+                    </button>
+                    <button
+                      v-if="account"
+                      type="button"
+                      class="online-preset-link"
+                      @click="start_reply(comment)"
+                    >
+                      <v-icon icon="mdi-reply" size="12"/>
+                      {{ t('apex.onlinePresets.replyAction') }}
+                    </button>
+                  </span>
+                </div>
+                <p class="online-preset-comment-body">{{ comment.body }}</p>
+                <div
+                  v-for="child in comment.children ?? []"
+                  :key="child.id"
+                  class="online-preset-comment online-preset-comment--child"
+                >
+                  <div class="online-preset-comment-head">
+                    <span class="online-preset-comment-author">{{ display_name(child.author) }}</span>
+                    <span class="online-preset-comment-date">{{ format_date(child.createdAt) }}</span>
+                    <span class="online-preset-comment-actions">
+                      <button
+                        type="button"
+                        class="online-preset-link"
+                        :class="{'is-liked': child.liked}"
+                        :aria-pressed="child.liked === true"
+                        :title="t('apex.onlinePresets.likeAction')"
+                        @click="toggle_like('comment', child)"
+                      >
+                        <v-icon :icon="child.liked ? 'mdi-heart' : 'mdi-heart-outline'" size="12"/>
+                        {{ child.likeCount ?? 0 }}
+                      </button>
+                      <button
+                        v-if="account"
+                        type="button"
+                        class="online-preset-link"
+                        @click="start_reply(child, comment)"
+                      >
+                        <v-icon icon="mdi-reply" size="12"/>
+                        {{ t('apex.onlinePresets.replyAction') }}
+                      </button>
+                    </span>
+                  </div>
+                  <p class="online-preset-comment-body">{{ child.body }}</p>
+                </div>
+                <button
+                  v-if="comment.childrenHasMore === true"
+                  type="button"
+                  class="online-preset-link online-preset-more-replies"
+                  :disabled="replies_loading_id === comment.id"
+                  @click="load_more_replies(comment)"
+                >
+                  <v-icon icon="mdi-chevron-down" size="12"/>
+                  {{ t('apex.onlinePresets.loadMoreReplies') }}
+                </button>
+              </div>
+              <div v-if="comments_has_more" class="online-presets-more">
+                <v-btn
+                  variant="text"
+                  size="small"
+                  prepend-icon="mdi-chevron-down"
+                  :loading="comments_more_loading"
+                  @click="load_more_comments"
+                >
+                  {{ t('apex.onlinePresets.loadMoreComments') }}
+                </v-btn>
+              </div>
+            </template>
+
+            <div v-if="account" class="online-preset-comment-editor">
+              <span v-if="reply_to_id" class="online-preset-replying">
+                <v-icon icon="mdi-reply" size="12"/>
+                {{ t('apex.onlinePresets.replying', {name: reply_to_name}) }}
+                <button type="button" class="online-preset-link" @click="cancel_reply">
+                  {{ t('common.cancel') }}
+                </button>
+              </span>
+              <v-text-field
+                v-model="comment_body"
+                class="online-preset-comment-input"
+                density="compact"
+                variant="outlined"
+                hide-details
+                maxlength="1000"
+                :placeholder="t('apex.onlinePresets.commentPlaceholder')"
+                @keyup.enter="submit_comment"
+              />
+              <v-btn
+                color="primary"
+                variant="tonal"
+                size="small"
+                prepend-icon="mdi-send"
+                class="online-preset-comment-send"
+                :loading="comment_sending"
+                :disabled="!comment_body.trim()"
+                @click="submit_comment"
+              >
+                {{ t('apex.onlinePresets.commentSubmit') }}
+              </v-btn>
+            </div>
+            <p v-else class="online-preset-muted online-preset-login-row">
+              <span>{{ t('apex.onlinePresets.commentNeedLogin') }}</span>
+              <v-btn
+                color="primary"
+                variant="text"
+                size="small"
+                class="online-preset-login-link"
+                @click="start_login"
+              >
+                {{ t('settings.onlineAccountLogin') }}
+              </v-btn>
+            </p>
+          </section>
+        </div>
+      </v-card>
+    </v-dialog>
+
+    <input
+      ref="cover_input"
+      type="file"
+      class="online-presets-file-input"
+      :accept="COVER_ACCEPT"
+      tabindex="-1"
+      aria-hidden="true"
+      @change="on_cover_file"
+    >
 
     <v-dialog v-model="publish_open" max-width="640" scrollable>
       <v-card class="online-presets-subcard">
@@ -1236,16 +1861,56 @@ async function submit_report() {
               :maxlength="ONLINE_PRESET_TITLE_MAX"
               counter
             />
-            <v-textarea
+            <MarkdownEditor
               v-model="publish_description"
-              density="compact"
-              variant="outlined"
-              rows="2"
-              auto-grow
-              counter
+              :rows="4"
               :label="t('apex.onlinePresets.publishDescriptionLabel')"
               :maxlength="ONLINE_PRESET_DESCRIPTION_MAX"
             />
+            <div class="online-presets-cover-field">
+              <span class="online-presets-cover-label">{{ t('apex.onlinePresets.coverLabel') }}</span>
+              <div class="online-presets-cover-row">
+                <button
+                  type="button"
+                  class="online-presets-cover-preview"
+                  :class="{'is-dragover': cover_drag_target === 'publish'}"
+                  :disabled="cover_busy || publishing"
+                  :aria-label="t('apex.onlinePresets.coverPick')"
+                  @click="pick_cover('publish')"
+                  @dragover="on_cover_dragover('publish', $event)"
+                  @dragleave="on_cover_dragleave"
+                  @drop="on_cover_drop('publish', $event)"
+                >
+                  <img v-if="publish_cover" :src="publish_cover" alt="">
+                  <v-icon v-else icon="mdi-image-outline" size="22"/>
+                </button>
+                <div class="online-presets-cover-side">
+                  <p class="online-presets-hint">{{ t('apex.onlinePresets.coverHint') }}</p>
+                  <div class="online-presets-cover-actions">
+                    <v-btn
+                      size="small"
+                      variant="tonal"
+                      prepend-icon="mdi-image-outline"
+                      :loading="cover_busy"
+                      :disabled="publishing"
+                      @click="pick_cover('publish')"
+                    >
+                      {{ t('apex.onlinePresets.coverPick') }}
+                    </v-btn>
+                    <v-btn
+                      v-if="publish_cover"
+                      size="small"
+                      variant="text"
+                      prepend-icon="mdi-delete-outline"
+                      :disabled="cover_busy || publishing"
+                      @click="clear_cover('publish')"
+                    >
+                      {{ t('apex.onlinePresets.coverRemove') }}
+                    </v-btn>
+                  </div>
+                </div>
+              </div>
+            </div>
           </template>
           <p class="online-presets-hint">{{ t('apex.onlinePresets.publishPreviewHint') }}</p>
           <div v-if="publish_loading" class="online-presets-publish-state" aria-busy="true">
@@ -1320,16 +1985,56 @@ async function submit_report() {
             :maxlength="ONLINE_PRESET_TITLE_MAX"
             counter
           />
-          <v-textarea
+          <MarkdownEditor
             v-model="edit_description"
-            density="compact"
-            variant="outlined"
-            rows="2"
-            auto-grow
-            counter
+            :rows="4"
             :label="t('apex.onlinePresets.publishDescriptionLabel')"
             :maxlength="ONLINE_PRESET_DESCRIPTION_MAX"
           />
+          <div class="online-presets-cover-field">
+            <span class="online-presets-cover-label">{{ t('apex.onlinePresets.coverLabel') }}</span>
+            <div class="online-presets-cover-row">
+              <button
+                type="button"
+                class="online-presets-cover-preview"
+                :class="{'is-dragover': cover_drag_target === 'edit'}"
+                :disabled="cover_busy || edit_saving"
+                :aria-label="t('apex.onlinePresets.coverPick')"
+                @click="pick_cover('edit')"
+                @dragover="on_cover_dragover('edit', $event)"
+                @dragleave="on_cover_dragleave"
+                @drop="on_cover_drop('edit', $event)"
+              >
+                <img v-if="edit_cover" :src="edit_cover" alt="">
+                <v-icon v-else icon="mdi-image-outline" size="22"/>
+              </button>
+              <div class="online-presets-cover-side">
+                <p class="online-presets-hint">{{ t('apex.onlinePresets.coverHint') }}</p>
+                <div class="online-presets-cover-actions">
+                  <v-btn
+                    size="small"
+                    variant="tonal"
+                    prepend-icon="mdi-image-outline"
+                    :loading="cover_busy"
+                    :disabled="edit_saving"
+                    @click="pick_cover('edit')"
+                  >
+                    {{ t('apex.onlinePresets.coverPick') }}
+                  </v-btn>
+                  <v-btn
+                    v-if="edit_cover"
+                    size="small"
+                    variant="text"
+                    prepend-icon="mdi-delete-outline"
+                    :disabled="cover_busy || edit_saving"
+                    @click="clear_cover('edit')"
+                  >
+                    {{ t('apex.onlinePresets.coverRemove') }}
+                  </v-btn>
+                </div>
+              </div>
+            </div>
+          </div>
         </v-card-text>
         <v-card-actions>
           <v-spacer/>
@@ -1619,12 +2324,15 @@ async function submit_report() {
   background: var(--app-layer-muted);
 }
 
-/* ---- skeleton ---- */
+/* ---- grid + skeleton ---- */
+/* 自适应网格：卡片最小 --preset-card-min 宽，多余空间均分；展开评论的卡片独占一行。 */
 .online-presets-skeletons,
 .online-presets-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-2);
+  --preset-card-min: 230px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--preset-card-min)), 1fr));
+  align-items: start;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1633,19 +2341,22 @@ async function submit_report() {
   display: flex;
   flex-direction: column;
   gap: 9px;
-  padding: 14px var(--app-space-4);
+  padding-bottom: 14px;
+  overflow: hidden;
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius-md);
 }
 .online-preset-skeleton-line {
   height: 10px;
+  margin: 0 var(--app-space-3);
   border-radius: var(--app-radius-sm);
   background: var(--app-layer-muted);
   animation: online-preset-pulse 1.4s ease-in-out infinite;
 }
-.online-preset-skeleton-line.is-title { width: 42%; height: 13px; }
-.online-preset-skeleton-line.is-chips { width: 26%; }
-.online-preset-skeleton-line.is-meta { width: 58%; }
+.online-preset-skeleton-line.is-cover { height: auto; margin: 0 0 3px; aspect-ratio: 12 / 5; border-radius: 0; }
+.online-preset-skeleton-line.is-title { width: 62%; height: 13px; }
+.online-preset-skeleton-line.is-chips { width: 40%; }
+.online-preset-skeleton-line.is-meta { width: 76%; }
 @keyframes online-preset-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.45; }
@@ -1656,9 +2367,14 @@ async function submit_report() {
 
 /* ---- preset card ---- */
 .online-preset-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius-md);
   background: var(--app-layer);
+  cursor: pointer;
   transition:
     border-color var(--app-transition),
     background-color var(--app-transition),
@@ -1668,33 +2384,187 @@ async function submit_report() {
   border-color: var(--app-border-strong);
   background: var(--app-layer-raised);
 }
-.online-preset-card.is-expanded {
-  border-color: rgba(var(--v-theme-primary), 0.36);
-  box-shadow: var(--app-shadow-sm);
+.online-preset-card:focus-visible {
+  outline: 2px solid rgba(var(--v-theme-primary), 0.55);
+  outline-offset: 1px;
 }
-.online-preset-card.is-removed .online-preset-main {
+.online-preset-card.is-active {
+  border-color: rgba(var(--v-theme-primary), 0.45);
+}
+.online-preset-card.is-removed .online-preset-cover,
+.online-preset-card.is-removed .online-preset-body > :not(.online-preset-meta) {
   opacity: 0.6;
 }
-.online-preset-top {
+
+/* 无封面时的默认封面：虚化的游戏场景（--cover-scene）压暗后，中间放 Apex 标志。 */
+.online-preset-cover,
+.online-preset-detail-cover {
+  background: rgb(var(--v-theme-surface-variant));
+}
+.online-preset-cover {
+  position: relative;
+  aspect-ratio: 12 / 5;
+  overflow: hidden;
+}
+.online-preset-cover-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.25s ease;
+}
+.online-preset-card:hover .online-preset-cover-img {
+  transform: scale(1.03);
+}
+.online-preset-cover-fallback {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(10, 12, 16, 0.18), rgba(10, 12, 16, 0.42)),
+    var(--cover-scene) center / cover no-repeat;
+  transition: transform 0.25s ease;
   display: flex;
-  align-items: flex-start;
-  gap: var(--app-space-3);
-  padding: 12px var(--app-space-4) 0;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 14px;
 }
-.online-preset-main {
-  flex: 1 1 auto;
-  min-width: 0;
+.online-preset-card:hover .online-preset-cover-fallback {
+  transform: scale(1.03);
 }
-.online-preset-title-row {
+.online-preset-cover-logo {
+  fill: rgba(255, 255, 255, 0.82);
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.45));
+}
+.online-preset-cover-fallback.is-large {
+  padding-bottom: 0;
+}
+.online-preset-cover-badges {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  gap: 4px;
+}
+.online-preset-cover .online-preset-badge {
+  height: 16px;
+  padding: 0 5px;
+  border-color: transparent;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+}
+.online-preset-cover .online-preset-badge.is-warning {
+  color: rgb(var(--v-theme-warning));
+}
+/* 版本号属于次要信息：平时隐藏，悬停或键盘聚焦卡片时淡淡显示。 */
+.online-preset-cover .online-preset-badge.is-version {
+  color: rgba(255, 255, 255, 0.8);
+  background: rgba(0, 0, 0, 0.32);
+  font-size: 10px;
+  opacity: 0;
+  transition: opacity var(--app-transition);
+}
+.online-preset-cover-actions {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity var(--app-transition);
+}
+.online-preset-card:hover .online-preset-badge.is-version,
+.online-preset-card:focus-within .online-preset-badge.is-version,
+.online-preset-card:hover .online-preset-cover-actions,
+.online-preset-card:focus-within .online-preset-cover-actions,
+.online-preset-cover-actions:has([aria-expanded='true']) {
+  opacity: 1;
+}
+.online-preset-cover-btn.v-btn {
+  width: 24px !important;
+  height: 24px !important;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+}
+.online-preset-cover-btn.v-btn:hover {
+  background: rgba(0, 0, 0, 0.72);
+}
+.online-preset-cover-stats {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 14px 8px 4px;
+  color: rgba(255, 255, 255, 0.72);
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.5));
+  font-size: 11px;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.online-preset-cover-stat {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  pointer-events: auto;
+}
+.online-preset-cover-like {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.online-preset-cover-like:hover:not(:disabled),
+.online-preset-cover-like:focus-visible {
+  color: #fff;
+}
+.online-preset-cover-like:focus-visible {
+  outline: 1px solid #fff;
+  outline-offset: 2px;
+}
+.online-preset-cover-like.is-liked {
+  color: rgb(var(--v-theme-primary));
+}
+.online-preset-cover-like:disabled {
+  cursor: default;
+}
+.online-preset-cover-scopes {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 3px;
   min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.online-preset-cover-scope {
+  cursor: help;
+}
+.online-preset-cover-date {
+  flex: 0 0 auto;
+  pointer-events: auto;
+}
+
+.online-preset-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  padding: 7px 10px 6px;
 }
 .online-preset-title {
   overflow: hidden;
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
   text-overflow: ellipsis;
@@ -1712,26 +2582,24 @@ async function submit_report() {
   font-size: 11px;
   line-height: 1;
 }
-.online-preset-badge.is-primary {
-  border-color: rgba(var(--v-theme-primary), 0.4);
-  color: rgb(var(--v-theme-primary));
-}
 .online-preset-badge.is-warning {
   border-color: rgba(var(--v-theme-warning), 0.5);
   color: rgb(var(--v-theme-warning));
 }
 .online-preset-scopes {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 4px;
+  margin-top: 5px;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, #000 88%, transparent);
 }
 .online-preset-scope {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 3px;
-  height: 20px;
-  padding: 0 7px;
+  height: 18px;
+  padding: 0 6px;
   border-radius: var(--app-radius-sm);
   color: rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.09);
@@ -1739,48 +2607,163 @@ async function submit_report() {
   font-weight: 500;
 }
 .online-preset-desc {
-  display: -webkit-box;
-  margin: 7px 0 0;
+  /* 固定一行高度：空说明也占位，长说明单行省略。 */
+  height: calc(12px * 1.5);
+  margin: 5px 0 0;
   overflow: hidden;
-  color: rgba(var(--v-theme-on-surface), 0.66);
+  color: rgba(var(--v-theme-on-surface), 0.62);
   font-size: 12px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.online-preset-use {
-  flex: 0 0 auto;
-  height: var(--app-control-height-compact);
-}
-.online-preset-footer {
+
+.online-preset-meta {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  padding: 9px var(--app-space-4) 10px;
-  color: rgba(var(--v-theme-on-surface), 0.52);
-  font-size: 12px;
-}
-.online-preset-stat {
-  display: inline-flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
+  margin-top: 6px;
+  color: rgba(var(--v-theme-on-surface), 0.52);
+  font-size: 12px;
 }
-.online-preset-footer-actions {
+.online-preset-author {
   display: inline-flex;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px 0 0;
+  border: 0;
+  border-radius: 11px;
+  color: rgba(var(--v-theme-on-surface), 0.78);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.online-preset-author:hover .online-preset-author-name { color: rgb(var(--v-theme-primary)); }
+.online-preset-author:focus-visible {
+  outline: 2px solid rgba(var(--v-theme-primary), 0.55);
+  outline-offset: 1px;
+}
+.online-preset-author-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--app-transition);
+}
+.online-preset-avatar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 50%;
+  color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.16);
+  font-size: 11px;
+  font-weight: 600;
+}
+.online-preset-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.online-preset-avatar.is-large {
+  width: 40px;
+  height: 40px;
+  font-size: 17px;
+}
+.online-preset-date {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.online-preset-meta-end {
+  display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 2px;
   margin-left: auto;
 }
+/* 卡片操作按钮只在悬停/键盘聚焦卡片时出现；加载中保持可见。 */
+.online-preset-card .online-preset-use {
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.15s ease, visibility 0.15s;
+}
+.online-preset-card:hover .online-preset-use,
+.online-preset-card:focus-within .online-preset-use,
+.online-preset-card .online-preset-use.v-btn--loading {
+  visibility: visible;
+  opacity: 1;
+}
+
+.online-preset-author-card {
+  width: 236px;
+  padding: var(--app-space-3);
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  /* 菜单内容挂在 overlay 容器里，不继承页面文字色，需显式指定。 */
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-surface));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+.online-preset-author-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.online-preset-author-card-head strong {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.online-preset-author-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 12px 0;
+  text-align: center;
+}
+.online-preset-author-stats dt {
+  color: rgba(var(--v-theme-on-surface), 0.52);
+  font-size: 11px;
+}
+.online-preset-author-stats dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.online-preset-use {
+  flex: 0 0 auto;
+  height: var(--app-control-height-compact);
+  margin-left: 2px;
+  padding-inline: 8px !important;
+}
+.online-preset-stat {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
 .online-preset-link {
   display: inline-flex;
+  flex: 0 0 auto;
+  white-space: nowrap;
   align-items: center;
-  gap: 3px;
-  height: 24px;
-  padding: 0 6px;
+  gap: 2px;
+  height: 22px;
+  padding: 0 4px;
   border: 0;
   border-radius: var(--app-radius-sm);
   color: rgba(var(--v-theme-on-surface), 0.62);
@@ -1804,13 +2787,201 @@ async function submit_report() {
 }
 .online-preset-link.is-active,
 .online-preset-link.is-liked { color: rgb(var(--v-theme-primary)); }
-.online-preset-link.is-report:hover { color: rgb(var(--v-theme-error)); }
+
+/* ---- cover picker ---- */
+.online-presets-file-input {
+  display: none;
+}
+.online-presets-cover-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.online-presets-cover-label {
+  color: rgba(var(--v-theme-on-surface), 0.7);
+  font-size: 12px;
+}
+.online-presets-cover-row {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+}
+.online-presets-cover-preview {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 160px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  padding: 0;
+  border: 1px dashed var(--app-border-strong);
+  border-radius: var(--app-radius-md);
+  color: rgba(var(--v-theme-on-surface), 0.45);
+  background: var(--app-layer-muted);
+  cursor: pointer;
+}
+.online-presets-cover-preview:hover:not(:disabled) { border-color: rgb(var(--v-theme-primary)); }
+.online-presets-cover-preview.is-dragover {
+  border-style: solid;
+  border-color: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.1);
+}
+.online-presets-cover-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.online-presets-cover-side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.online-presets-cover-side .online-presets-hint { margin: 0; }
+.online-presets-cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.online-presets-author-chip {
+  max-width: 200px;
+}
+
+/* ---- detail dialog ---- */
+.online-preset-detail.v-card {
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-lg);
+}
+.online-preset-detail-scroll {
+  overflow-y: auto;
+}
+.online-preset-detail-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+  gap: var(--app-space-4);
+  padding: var(--app-space-4);
+  padding-right: 44px;
+}
+.online-preset-detail-cover {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--app-radius-md);
+}
+.online-preset-detail-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.online-preset-detail-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.online-preset-detail-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.online-preset-detail-author {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: rgba(var(--v-theme-on-surface), 0.55);
+  font-size: 12px;
+}
+.online-preset-detail-author-name {
+  color: rgba(var(--v-theme-on-surface), 0.85);
+}
+.online-preset-author.is-detail {
+  height: 20px;
+  font-size: 12px;
+}
+.online-preset-detail-version {
+  color: rgba(var(--v-theme-on-surface), 0.45);
+}
+.online-preset-scopes.is-wrap {
+  flex-wrap: wrap;
+  margin-top: 0;
+  mask-image: none;
+}
+.online-preset-detail-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 12px;
+}
+.online-preset-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+}
+.online-preset-detail-btn.v-btn {
+  height: var(--app-control-height-action) !important;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.online-preset-detail-close.v-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.online-preset-detail-section {
+  padding: var(--app-space-3) var(--app-space-4) var(--app-space-4);
+  border-top: 1px solid var(--app-border);
+}
+.online-preset-detail-heading {
+  margin: 0 0 8px;
+  color: rgba(var(--v-theme-on-surface), 0.7);
+  font-size: 13px;
+  font-weight: 600;
+}
+.online-preset-detail-count {
+  margin-left: 6px;
+  color: rgba(var(--v-theme-on-surface), 0.45);
+  font-weight: 400;
+}
+.online-preset-detail-config {
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+}
+.online-preset-detail-config > :last-child {
+  border-bottom: 0;
+}
+.online-preset-detail-note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 10px 0 0;
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 12px;
+}
+.online-preset-markdown {
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .online-preset-detail-hero {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* ---- comments ---- */
 .online-preset-comments {
-  padding: var(--app-space-3) var(--app-space-4);
-  border-top: 1px solid var(--app-border);
-  border-radius: 0 0 var(--app-radius-md) var(--app-radius-md);
   background: var(--app-layer-muted);
 }
 .online-preset-muted {

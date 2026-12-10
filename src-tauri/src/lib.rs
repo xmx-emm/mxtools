@@ -106,6 +106,9 @@ use crate::online::auth::{
     online_auth_cancel_login, online_auth_get_account, online_auth_login, online_auth_logout,
 };
 use crate::online::avatar::online_auth_get_avatar;
+use crate::online::preset_media::{
+    online_preset_author, online_preset_cover, online_preset_set_cover,
+};
 use crate::online::presets::{
     online_my_presets, online_preset_comment_create, online_preset_comment_replies,
     online_preset_comments, online_preset_detail, online_preset_like, online_preset_profile,
@@ -318,6 +321,9 @@ pub fn run() {
             online_preset_set_reply_mail,
             online_preset_update_info,
             online_preset_versions,
+            online_preset_author,
+            online_preset_cover,
+            online_preset_set_cover,
             //System
             system_info,
             system_total_memory_mb,

@@ -129,7 +129,7 @@ fn avatar_client() -> Option<reqwest::Client> {
         .ok()
 }
 
-async fn download_avatar(url: &str) -> Option<String> {
+pub(super) async fn download_avatar(url: &str) -> Option<String> {
     let client = avatar_client()?;
     let mut response = client.get(url).send().await.ok()?;
     if !response.status().is_success() {

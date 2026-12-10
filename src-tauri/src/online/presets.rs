@@ -16,7 +16,7 @@ fn session_expired() -> IpcError {
     IpcError::new("online_auth.session_expired", "登录已失效，请重新登录")
 }
 
-fn network_error(error: reqwest::Error) -> IpcError {
+pub(super) fn network_error(error: reqwest::Error) -> IpcError {
     IpcError::new("online_presets.network", error.to_string())
 }
 
@@ -74,7 +74,7 @@ pub(super) fn validate_info(
         let bad_control = value
             .chars()
             .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'));
-        if value.encode_utf16().count() > 400 || bad_control {
+        if value.encode_utf16().count() > 2000 || bad_control {
             return Err(invalid_publish("预设描述无效"));
         }
     }
@@ -125,7 +125,7 @@ pub(super) fn preset_id(id: String) -> IpcResult<String> {
     }
 }
 
-async fn error_from_response(response: reqwest::Response) -> IpcError {
+pub(super) async fn error_from_response(response: reqwest::Response) -> IpcError {
     let status = response.status();
     let body = response.json::<Value>().await.unwrap_or(Value::Null);
     let message =
@@ -154,7 +154,7 @@ async fn bearer_token() -> IpcResult<String> {
 }
 
 /// 公开读取：已登录时附带令牌（仅用于标记点赞等个人状态），取令牌失败按匿名。
-async fn send_public(request: reqwest::RequestBuilder) -> IpcResult<Value> {
+pub(super) async fn send_public(request: reqwest::RequestBuilder) -> IpcResult<Value> {
     let request = match current_access_token().await {
         Ok(Some(token)) => request.bearer_auth(token),
         _ => request,
@@ -179,7 +179,7 @@ pub(super) fn spawn_profile_sync(id_token: String, access_token: String) {
 /// 带登录态的请求。服务端返回 401 时强制 refresh 并重试一次；refresh 也
 /// 失败说明登录确实已失效，返回 `online_auth.session_expired` 让前端重新登录；
 /// refresh 成功而重试仍 401 时见 [`rejected_after_refresh`]。
-async fn send_authorized<F>(build: F) -> IpcResult<Value>
+pub(super) async fn send_authorized<F>(build: F) -> IpcResult<Value>
 where
     F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
 {
@@ -226,6 +226,7 @@ pub struct OnlinePresetListQuery {
     pub sort: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
+    pub author: Option<String>,
 }
 
 pub(super) fn list_params(query: OnlinePresetListQuery) -> Vec<(&'static str, String)> {
@@ -244,6 +245,12 @@ pub(super) fn list_params(query: OnlinePresetListQuery) -> Vec<(&'static str, St
     }
     if let Some(limit) = query.limit {
         params.push(("limit", limit.to_string()));
+    }
+    if let Some(author) = query
+        .author
+        .and_then(|value| super::preset_media::author_id(value).ok())
+    {
+        params.push(("author", author));
     }
     params
 }
