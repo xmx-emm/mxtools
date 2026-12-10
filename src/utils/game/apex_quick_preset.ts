@@ -8,6 +8,7 @@ import {
   normalizeCustomAspectValue,
   FPS_CAP_MAX,
   FPS_CAP_MIN,
+  findGraphicsQualityPreset,
   graphicsQualityPresets,
   QUICK_PRESET_AIM_MOUSE_RIGHT_KEY,
   QUICK_PRESET_FORWARD_WHEEL_UP_KEY,
@@ -274,7 +275,12 @@ export function resolveQuickPresetInitialControls(
     && matchingAxis != null && aspectValue != null
     && Math.abs(launch.mat_letterbox_aspect_goal - aspectValue) < 0.0001
     && Math.abs(launch.mat_letterbox_aspect_min - ASPECT_LETTERBOX_MIN_DEFAULT) < 0.000001
-    && matchesVideoToggleValues(videoValues, buildVideoResolutionValues(launch.width, launch.height));
+    // In-game saves rewrite last_display_* to the desktop's physical size, so
+    // only the requested default resolution identifies the preset.
+    && matchesVideoToggleValues(videoValues, {
+      [VIDEO_RESOLUTION_KEYS.defaultWidth]: String(launch.width),
+      [VIDEO_RESOLUTION_KEYS.defaultHeight]: String(launch.height),
+    });
 
   // Independent video toggles may override quality-preset fields. Only the
   // fields owned exclusively by the quality control identify its level.
@@ -379,6 +385,29 @@ export function quickPresetVideoToggleKeys(): string[] {
 }
 
 /** 未勾选的视频开关所涉及的 videoconfig 键(竞技基线与应用时均跳过) */
+/**
+ * 预测快速预设落盘后的视频配置：在当前配置上叠加画面档位与勾选的视频项，
+ * 规则与 store 的 prepare 一致，用于提前判断是否需要只读锁定。
+ */
+export function predictQuickPresetVideoValues(
+  base: Record<string, string>,
+  selection: Pick<ApexQuickPresetSelection, 'enableGraphicsPreset' | 'graphicsPresetId' | 'videoOptions'>,
+): Record<string, string> {
+  const values = {...base};
+  const set = (key: string, value: string) => {
+    values[key] = value;
+  };
+  if (selection.enableGraphicsPreset) {
+    const skip = uncheckedQuickPresetVideoKeys(selection.videoOptions);
+    const gfx = findGraphicsQualityPreset(selection.graphicsPresetId);
+    for (const [key, value] of Object.entries(gfx?.values ?? {})) {
+      if (!skip.has(key)) set(key, value);
+    }
+  }
+  applyQuickPresetVideoOptions(set, selection.videoOptions);
+  return values;
+}
+
 export function uncheckedQuickPresetVideoKeys(
   toggles: Record<string, boolean>,
 ): Set<string> {

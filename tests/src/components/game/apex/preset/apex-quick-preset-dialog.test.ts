@@ -28,6 +28,7 @@ vi.mock('vuetify/components/VList', () => ({
   VList: {}, VListItem: {}, VListItemSubtitle: {}, VListItemTitle: {},
 }));
 vi.mock('vuetify/components/VMenu', () => ({VMenu: {}}));
+vi.mock('vuetify/components/VTooltip', () => ({VTooltip: {}}));
 vi.mock('vuetify/components/VProgressLinear', () => ({VProgressLinear: {}}));
 vi.mock('vuetify/components/transitions', () => ({VExpandTransition: {}}));
 vi.mock('@/composables/useCloseLauncherThenApply.ts', async () => {

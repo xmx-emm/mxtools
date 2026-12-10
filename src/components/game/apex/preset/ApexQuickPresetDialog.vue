@@ -41,6 +41,7 @@ import type {
   ResolutionLockAxis,
 } from '@/types/apex_quick_preset.ts';
 import {isApexVideoConfigImpl} from '@/types/apex.ts';
+import {hasOutOfPresetVideoValues} from '@/utils/game/apex_store_helpers.ts';
 import ApexAspectCustomInput from '@/components/game/apex/common/ApexAspectCustomInput.vue';
 import {isSteamLaunchOptionsImpl} from '@/types/steam.ts';
 import {
@@ -52,6 +53,7 @@ import {
   initGameSettingOptionsForDialog,
   initLaunchOptionsForDialog,
   initVideoOptionsForDialog,
+  predictQuickPresetVideoValues,
   resolveQuickPresetInitialControls,
   resolveQuickPresetInitialAspectValue,
 } from '@/utils/game/apex_quick_preset.ts';
@@ -167,6 +169,11 @@ function account_key(account: ApexLauncherAccount): string {
   return `${account.kind}:${account.user.id}`;
 }
 
+// 启动项按账户保存；画面与游戏设置为本机共享，勾选后仅额外同步启动项。
+const apply_to_all_accounts = ref(false);
+const other_accounts = computed(() => apex_store.apex_accounts
+  .filter(account => account_key(account) !== apex_store.launcher_selection_key));
+
 async function select_target_account(account: ApexLauncherAccount) {
   if (account_key(account) === apex_store.launcher_selection_key) return;
   apex_store.set_active_apex_account(account);
@@ -198,6 +205,13 @@ function build_selection(): ApexQuickPresetSelection {
     gameSettingOptions: game_setting_options.value,
   };
 }
+
+// 预测应用后的最终画面配置；含预设外档位时，落盘后会把 videoconfig.txt 设为只读。
+const will_lock_readonly = computed(() =>
+  hasOutOfPresetVideoValues(
+    predictQuickPresetVideoValues(apex_store.video_config_values, build_selection()),
+  ),
+);
 
 function select_all_options() {
   enable_resolution_preset.value = true;
@@ -461,6 +475,14 @@ async function run_persist() {
     await apex_store.ensure_configs_loaded_for_preset();
     apex_store.prepare_quick_preset(local_display.value, build_selection());
     const applied = await apex_store.apply_quick_preset_persist();
+    if (applied && apply_to_all_accounts.value && other_accounts.value.length) {
+      const {failed} = await apex_store.sync_launch_options_to_accounts(other_accounts.value);
+      if (failed.length) {
+        toast.error(t('apexQuickPreset.applyAllAccountsFailed', {count: failed.length}), {timeout: 8000});
+        return;
+      }
+      toast.success(t('apexQuickPreset.applyAllAccountsSuccess', {count: other_accounts.value.length + 1}));
+    }
     if (applied) {
       if (will_init_defaults) {
         toast.info('apexQuickPreset.bindingDefaultsGenerated', {timeout: 8000});
@@ -520,7 +542,9 @@ const {
   resolveCloseProcesses: async () => {
     const acc = apex_store.active_apex_account;
     if (!acc) return [];
-    return detectRunningProcesses(['apex', acc.kind]);
+    const kinds = new Set<'steam' | 'ea'>([acc.kind]);
+    if (apply_to_all_accounts.value) other_accounts.value.forEach(account => kinds.add(account.kind));
+    return detectRunningProcesses(['apex', ...kinds]);
   },
 });
 
@@ -589,7 +613,7 @@ onBeforeUnmount(() => {
             <dl class="info-grid">
               <div class="info-item">
                 <dt class="info-key">{{ t('apexQuickPreset.targetAccount') }}</dt>
-                <dd class="info-val">
+                <dd class="info-val is-account">
                   <v-menu location="bottom start" :close-on-content-click="true">
                     <template #activator="{ props }">
                       <v-btn
@@ -606,6 +630,11 @@ onBeforeUnmount(() => {
                           <v-icon v-else icon="mdi-account" size="small" />
                         </v-avatar>
                         <span class="quick-preset-account-label">{{ target_account_label }}</span>
+                        <span
+                          v-if="apply_to_all_accounts && other_accounts.length"
+                          class="quick-preset-all-accounts-badge"
+                          :title="t('apexQuickPreset.applyAllAccountsTip')"
+                        >{{ t('apexQuickPreset.applyAllAccountsBadge') }}</span>
                         <v-icon icon="mdi-chevron-down" size="small" />
                       </v-btn>
                     </template>
@@ -627,6 +656,20 @@ onBeforeUnmount(() => {
                         <v-list-item-subtitle>{{ account.kind === 'steam' ? 'Steam' : 'EA' }} · {{ account.user.id }}</v-list-item-subtitle>
                       </v-list-item>
                       <v-list-item v-if="!apex_store.apex_accounts.length" :title="t('apexQuickPreset.noAccount')" />
+                      <!-- 勾选不关闭菜单：click.stop 阻止菜单的 close-on-content-click。 -->
+                      <template v-if="other_accounts.length">
+                        <div class="quick-preset-all-accounts-row" @click.stop>
+                          <v-checkbox
+                            v-model="apply_to_all_accounts"
+                            class="quick-preset-all-accounts"
+                            density="compact"
+                            color="primary"
+                            hide-details
+                            :label="t('apexQuickPreset.applyAllAccounts')"
+                            :title="t('apexQuickPreset.applyAllAccountsTip')"
+                          />
+                        </div>
+                      </template>
                     </v-list>
                   </v-menu>
                 </dd>
@@ -1016,6 +1059,24 @@ onBeforeUnmount(() => {
           :disabled="!isTauriRuntime || display_loading || is_apply_running || apex_store.quick_preset_applying"
           @click="refresh_config()"
         />
+        <v-tooltip v-if="will_lock_readonly" location="top" max-width="320">
+          <template #activator="{ props }">
+            <v-icon
+              v-bind="props"
+              class="quick-preset-readonly-warning"
+              icon="mdi-alert-circle"
+              color="error"
+              size="20"
+              tabindex="0"
+              role="img"
+              :aria-label="t('apexQuickPreset.readonlyWarningTitle')"
+            />
+          </template>
+          <div class="quick-preset-readonly-tip">
+            <strong>{{ t('apexQuickPreset.readonlyWarningTitle') }}</strong>
+            <span>{{ t('apexQuickPreset.readonlyWarning') }}</span>
+          </div>
+        </v-tooltip>
         <v-btn
           class="quick-preset-action"
           variant="text"
@@ -1144,6 +1205,55 @@ onBeforeUnmount(() => {
   font-size: 11px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+/* “应用到所有用户”放在目标账户菜单底部。 */
+.quick-preset-all-accounts-row {
+  margin-top: 4px;
+  padding: 2px 8px 0;
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.quick-preset-all-accounts-badge {
+  flex: 0 0 auto;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid rgba(var(--v-theme-primary), 0.5);
+  border-radius: var(--app-radius-sm);
+  color: rgb(var(--v-theme-primary));
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.info-val.is-account .quick-preset-account-trigger.v-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.quick-preset-readonly-warning {
+  flex: 0 0 auto;
+  margin-right: 2px;
+  cursor: help;
+  outline: none;
+}
+
+.quick-preset-readonly-warning:focus-visible {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-error), 0.45);
+}
+
+.quick-preset-readonly-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.quick-preset-all-accounts :deep(.v-label) {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .quick-preset-account-trigger.v-btn {

@@ -16,6 +16,12 @@ describe('Apex reset process refresh contract', () => {
     expect(source).toContain('onUnmounted(() => stopProcessRefresh())');
   });
 
+  it('keeps background polling silent so the refresh button does not spin periodically', () => {
+    expect(source).toContain('if (showLoading) checking.value = true;');
+    expect(source).toContain('void checkProcesses(expectedGeneration, true)');
+    expect(source).toMatch(/refreshTimer = setTimeout\(async \(\) => \{\s*refreshTimer = null;\s*await checkProcesses\(expectedGeneration\);/);
+  });
+
   it('fails closed when status detection fails', () => {
     expect(source).toContain("checkFailed.value = true");
     expect(source).toContain("t('apex.history.processCheckFailed')");

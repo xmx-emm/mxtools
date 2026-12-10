@@ -61,6 +61,11 @@ export type ApexActions = {
     expectedGeneration?: number,
   ): Promise<boolean>;
   persist_launch_options(meta?: ApexConfigMutationMeta): Promise<void>;
+  sync_launch_options_to_accounts(
+    accounts: readonly import('@/types/apex.ts').ApexLauncherAccount[],
+    launchOptions?: string | ((current: string) => string),
+    meta?: ApexConfigMutationMeta,
+  ): Promise<{synced: string[]; failed: string[]}>;
   set_active_apex_account(acc: ApexLauncherAccount): void;
   refresh_apex_accounts(options?: { silent?: boolean }): Promise<void>;
   set_page_type(page: ApexPageTypeEnum): void;

@@ -1,4 +1,6 @@
 import ApexLaunchOptionsConfig from '@/data/apex_launch_options_config.ts';
+import ApexVideoConfig from '@/data/apex_video_config.ts';
+import {isApexVideoConfigImpl} from '@/types/apex.ts';
 import {isSteamLaunchOptionsImpl, type SteamLaunchOptionsImpl} from '@/types/steam.ts';
 import type {ApexLauncherAccount} from '@/types/apex.ts';
 import {useEaStore} from '@/stores/game/ea.ts';
@@ -11,6 +13,26 @@ export function videoConfigValueEquals(a: string, b: string): boolean {
   const nb = Number(b);
   if (Number.isFinite(na) && Number.isFinite(nb)) {
     return Math.abs(na - nb) < 1e-6;
+  }
+  return false;
+}
+
+/**
+ * 视频配置里是否有选中了 Apex 预设之外档位的设置。游戏启动时会把这些值还原，
+ * 所以这样的最终配置需要锁定为只读。
+ */
+export function hasOutOfPresetVideoValues(values: Record<string, string>): boolean {
+  const read = (identifier: string): string =>
+    values[identifier] ?? values[`"${identifier}"`] ?? '';
+  for (const row of ApexVideoConfig) {
+    if (!isApexVideoConfigImpl(row) || !row.options?.length) continue;
+    for (const option of row.options) {
+      if (!option.outOfPreset) continue;
+      const matched = Object.entries(option.values).every(([key, value]) =>
+        videoConfigValueEquals(read(key), value),
+      );
+      if (matched) return true;
+    }
   }
   return false;
 }

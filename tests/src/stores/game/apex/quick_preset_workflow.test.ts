@@ -8,14 +8,14 @@ const mocks = vi.hoisted(() => ({
   getApexVideoConfig: vi.fn(), getApexConfigFile: vi.fn(), getApexGameSettings: vi.fn(),
   getApexVideoconfigReadonly: vi.fn(), setApexVideoconfigReadonly: vi.fn(),
   mutateApexConfig: vi.fn(), apexIsRunning: vi.fn(), emitApexConfigChanged: vi.fn(),
-  error: vi.fn(),
+  error: vi.fn(), info: vi.fn(),
   setApexLaunchOption: vi.fn(), setApexVideoConfig: vi.fn(),
 }));
 vi.mock('@/ipc/commands.ts', async () => ({
   ...await vi.importActual<typeof import('@/ipc/commands.ts')>('@/ipc/commands.ts'), ...mocks,
 }));
 vi.mock('@/utils/game/apex_config_events.ts', () => ({emitApexConfigChanged: mocks.emitApexConfigChanged}));
-vi.mock('vue-toastification', () => ({useToast: () => ({error: mocks.error, warning: vi.fn(), info: vi.fn()})}));
+vi.mock('vue-toastification', () => ({useToast: () => ({error: mocks.error, warning: vi.fn(), info: mocks.info})}));
 
 import {useEaStore} from '@/stores/game/ea.ts';
 import {useSteamStore} from '@/stores/game/steam.ts';
@@ -123,7 +123,11 @@ describe('Quick preset load, prepare, commit and synchronize workflow', () => {
 
   it.each(['mismatch', 'missing', 'readonly'])('synchronizes committed state without success on %s failure', async failure => {
     const store = setup();
-    store.video_config_values = {'setting.fullscreen': '1', 'setting.configversion': '10'};
+    store.video_config_values = {
+      'setting.fullscreen': '1', 'setting.configversion': '10',
+      // Only a final config the game menu cannot express is locked.
+      ...(failure === 'readonly' ? {'setting.r_lod_switch_scale': '3'} : {}),
+    };
     store.original_video_config = {'setting.fullscreen': '0', 'setting.configversion': '10'};
     if (failure === 'readonly') mocks.setApexVideoconfigReadonly.mockRejectedValue(new Error('denied'));
     else mocks.mutateApexConfig.mockResolvedValue({
@@ -150,9 +154,66 @@ describe('Quick preset load, prepare, commit and synchronize workflow', () => {
     expect(mocks.mutateApexConfig.mock.calls[0]![0].request.videoUpdates).toEqual({});
   });
 
+  it('keeps a preset writable when every final value is expressible in the game menu', async () => {
+    const store = setup();
+    await store.ensure_configs_loaded_for_preset();
+    store.prepare_quick_preset(quickPresetScreen, {
+      ...gameOnlyPreset({}), enableResolutionPreset: true, aspectValue: 1.3333,
+      enableGraphicsPreset: true, graphicsPresetId: 'high',
+      videoOptions: {...gameOnlyPreset({}).videoOptions, disable_vsync: true},
+    });
+    expect(await store.apply_quick_preset_persist()).toBe(true);
+    const request = mocks.mutateApexConfig.mock.calls[0]![0].request;
+    expect(request.videoUpdates).toMatchObject({
+      'setting.defaultres': '1920', 'setting.defaultresheight': '1440', 'setting.r_lod_switch_scale': '1',
+    });
+    expect(request.launchOptions).toContain('-width 1920 -height 1440');
+    expect(request.launchOptions).toContain('+mat_letterbox_aspect_min 1');
+    expect(request.launchOptions).toContain('+mat_letterbox_aspect_goal 1.3333');
+    expect(store.has_out_of_preset_selection).toBe(false);
+    expect(mocks.setApexVideoconfigReadonly).not.toHaveBeenCalled();
+    expect(store.is_videoconfig_readonly).toBe(false);
+  });
+
+  it('unlocks a read-only file once the final config has no out-of-preset value', async () => {
+    const store = setup();
+    mocks.getApexVideoconfigReadonly.mockResolvedValue(true);
+    await store.ensure_configs_loaded_for_preset();
+    store.prepare_quick_preset(quickPresetScreen, {
+      ...gameOnlyPreset({}), enableResolutionPreset: true, aspectValue: 1.3333,
+    });
+    expect(await store.apply_quick_preset_persist()).toBe(true);
+    expect(mocks.setApexVideoconfigReadonly).toHaveBeenCalledExactlyOnceWith({locked: false});
+    expect(store.is_videoconfig_readonly).toBe(false);
+    expect(mocks.info).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed unlock instead of leaving in-game edits unsaved', async () => {
+    const store = setup();
+    mocks.getApexVideoconfigReadonly.mockResolvedValue(true);
+    mocks.setApexVideoconfigReadonly.mockRejectedValue(new Error('denied'));
+    await store.ensure_configs_loaded_for_preset();
+    store.prepare_quick_preset(quickPresetScreen, gameOnlyPreset({}));
+    expect(await store.apply_quick_preset_persist()).toBe(false);
+    expect(mocks.emitApexConfigChanged).toHaveBeenCalledWith(expect.any(Array), undefined);
+    expect(mocks.error).toHaveBeenLastCalledWith(expect.stringContaining('videoUnlockFailed'), {timeout: 8000});
+  });
+
+  it('locks when the final config keeps an out-of-preset value the preset did not write', async () => {
+    const store = setup();
+    mocks.getApexVideoConfig.mockResolvedValue({
+      'setting.fullscreen': '0', 'setting.configversion': '10', 'setting.csm_cascade_res': '128',
+    });
+    await store.ensure_configs_loaded_for_preset();
+    store.prepare_quick_preset(quickPresetScreen, gameOnlyPreset({}));
+    expect(await store.apply_quick_preset_persist()).toBe(true);
+    expect(mocks.mutateApexConfig.mock.calls[0]![0].request.videoUpdates).toEqual({});
+    expect(mocks.setApexVideoconfigReadonly).toHaveBeenCalledExactlyOnceWith({locked: true});
+  });
+
   it('retries read-only protection even when selected values already match disk', async () => {
     const store = setup();
-    const selection = {...gameOnlyPreset({}), videoOptions: {disable_vsync: true}};
+    const selection = {...gameOnlyPreset({}), enableGraphicsPreset: true, graphicsPresetId: 'competitive'};
     await store.ensure_configs_loaded_for_preset();
     store.prepare_quick_preset(quickPresetScreen, selection);
     mocks.setApexVideoconfigReadonly.mockRejectedValueOnce(new Error('denied'));

@@ -18,8 +18,7 @@ const zhCn = readFileSync(
 describe('Apex page toolbar visual contract', () => {
   it('labels icon-only utility actions and the page-switcher region', () => {
     expect(source).toContain(':aria-label="t(\'apex.pagePresetTip\')"');
-    expect(source).toContain(':aria-label="t(\'apex.configSnapshot.exportTip\')"');
-    expect(source).toContain(':aria-label="t(\'apex.configSnapshot.importTip\')"');
+    expect(source).toContain(':aria-label="t(\'apex.toolbarMore\')"');
     expect(source).toContain('class="apex-page-switcher" role="region" :aria-label="t(\'apex.pageSwitcherLabel\')"');
     expect(enUs).toContain("pageSwitcherLabel: 'Apex configuration pages'");
     expect(zhCn).toContain("pageSwitcherLabel: 'Apex 配置页面切换'");
@@ -53,10 +52,12 @@ describe('Apex page toolbar visual contract', () => {
     expect(utilitySource).toContain('@click="open_config_import"');
   });
 
-  it('orders utility actions quick preset, online presets, import, export, repair', () => {
+  it('orders utility actions quick preset, online presets, repair, then the more menu', () => {
     const utilityStart = source.indexOf('class="apex-toolbar-utility-actions"');
     const utilitySource = source.slice(utilityStart, source.indexOf('class="apex-page-switcher"'));
-    const order = ['open_quick_preset', 'open_online_presets', 'open_config_import', 'open_config_export', 'open_launch_repair']
+    expect(utilitySource).toMatch(/<v-menu\s+open-on-hover/);
+    expect(utilitySource).toContain('sync_accounts_dialog = true');
+    const order = ['open_quick_preset', 'open_online_presets', 'open_launch_repair', 'open_config_import', 'open_config_export']
       .map(action => utilitySource.indexOf(action));
     expect(order.every(index => index > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);

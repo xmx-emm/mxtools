@@ -387,6 +387,14 @@ noncommercial mirrors and public modified versions are allowed.
   other windows of changed scopes without a success notification. Failed
   refreshes cannot reuse cached game settings, and duplicate submissions are
   rejected. Focused workflow tests cover Steam/EA and post-write failures.
+  Like the video config page, a quick preset locks `videoconfig.txt` only when
+  the final video config matches an `outOfPreset` option
+  (`has_out_of_preset_selection`); otherwise it unlocks an existing lock so
+  in-game quality, brightness and volume edits persist, and a failed unlock
+  fails the apply like a failed lock. Launch options re-force resolution and
+  aspect every start. Resolution/aspect readback checks the launcher plus
+  `setting.defaultres`/`setting.defaultresheight` only, because in-game saves
+  rewrite `setting.last_display_*` to the desktop's physical size.
   Video writes and read-only locking require `setting.configversion >=10`
   within positive signed int32. Versions 7-9 use legacy map-detail/SSAO fields;
   a positive version alone is insufficient.
@@ -448,6 +456,10 @@ noncommercial mirrors and public modified versions are allowed.
   The first binding-button click starts recording; the next left click on that
   button records MOUSE1 on click, preventing its trailing click from restarting
   capture. Clicking another interactive control exits capture without binding it.
+- `src/components/common/AppContextMenu.vue`, mounted once in `App.vue`,
+  replaces the WebView's native right-click menu with a single reload entry.
+  It skips events a component already handled (`defaultPrevented`) and text
+  fields, which keep the native copy/paste menu.
 - Apex startup repair is a stable (non-Beta) tool and runs in the independent
   `/repair-apex-launch` WebView; `src-tauri/src/game/apex_launch_repair.rs`
   owns install discovery, log classification, the action allowlist, the repair
@@ -463,6 +475,11 @@ noncommercial mirrors and public modified versions are allowed.
   count only files from the last 14 days in the real Documents known folder.
   `src/utils/apex-launch-repair-actions.ts` merges same-id batch actions from
   several checks (keeping any recommendation) and formats `*Bytes` params.
+  The configuration check warns about read-only VideoConfig/Settings/Profile
+  files (in-game changes would be lost) and offers the non-admin batch action
+  `clear_config_readonly`. After a scan the window lists issues first, folds
+  healthy checks (`isApexLaunchRepairResultHealthy`) behind a "{count} checks
+  passed" toggle, and preselects recommended batch actions automatically.
   Focused native coverage: `tests/rust/src-tauri/game/apex_launch_repair_anti_cheat.rs`.
 - The Apex game-setting catalog mirrors the in-game Gameplay, HUD,
   Accessibility, and Privacy groups alongside the aiming, binding, controller,
@@ -734,6 +751,24 @@ noncommercial mirrors and public modified versions are allowed.
   full-row summaries with right-side chevrons and independent selection boxes.
   Expanded tables show every value, file, binding context, and occurrence.
   Loading failures show an error and retry; native close is blocked during writes.
+  The Apex toolbar order is quick preset, online presets, repair, then a
+  hover "more" `v-menu` holding import, export and "sync current settings to
+  other users" (`ApexSyncAccountsDialog`, `sync_launch_options_to_accounts`).
+  The sync dialog lists each source launch option as a checkbox
+  (`apex_launch_sync.ts`); all checked writes the whole string, a partial
+  selection reads each target's string and replaces/appends only the checked
+  options (window-mode flags count as one). Video and game settings need no
+  sync: one `Saved Games/Respawn/Apex` copy serves every launcher account.
+  A red icon left of "Start Apex" warns while
+  `videoconfig.txt` is read-only; its hover card has a quick unlock button.
+  The quick preset dialog can apply to every launcher account at once and
+  warns (icon left of Cancel) when the predicted result
+  (`predictQuickPresetVideoValues` + `hasOutOfPresetVideoValues`, the same
+  rule as the store's `has_out_of_preset_selection`) will lock video settings
+  read-only. In a
+  plain browser dev server (`usePreviewFixtures`: no Tauri, DEV, not vitest)
+  the online presets panel shows sample fixtures from
+  `src/utils/game/apex_online_preset_preview.ts` for UI review.
   Online presets use the same import page. They live in their own window:
   the Apex toolbar cloud button calls `openApexOnlinePresetsWindow(accountKey)`
   (route `/apex-online-presets`, label `apex-online-presets-window` in the
@@ -743,10 +778,31 @@ noncommercial mirrors and public modified versions are allowed.
   arrives via `?account=` and `mx-apex-online-presets-account` without
   rebuilding the panel. Sign-in state follows `useOnlineAccount`
   (`mx-online-account-changed`). The panel has Browse (search/sort) and Mine
-  (`online_my_presets`, includes removed presets) views: cards show version and
-  status badges, usage/comment/like stats, optimistic preset and comment likes
-  (`online_preset_like`, rolled back on failure), inline comments with paged
-  comments and replies. Authors can edit title/description
+  (`online_my_presets`, includes removed presets) views in a dense grid of
+  cards: the cover carries usage/like/comment stats bottom-left and icon-only
+  scope marks (type in the hover title) plus a two-digit-year date bottom-right, share/more actions top-right and a faint version badge
+  top-left (both shown on hover/focus); the body shows title, scopes and a
+  two-line plain-text summary (`markdownToPlainText`). Clicking a card opens a
+  detail dialog (cover, author, stats, actions, Markdown description, config
+  details, paged comments and replies) that reuses `expanded_id` for comment loading. Config details read the
+  public `online_preset_detail` payload (no use count) and list the changed
+  items per block with read-only `ApexSnapshotSection` rows.
+  Optimistic preset and comment likes (`online_preset_like`) roll back on
+  failure. Descriptions are Markdown rendered by `src/utils/markdown_lite.ts`
+  (escape-first, whitelisted tags, http(s) links only, global `.md-markdown`
+  typography); link clicks go through the opener and fall back to copying
+  when the URL is outside the opener capability. Publish and edit dialogs use
+  `src/components/common/MarkdownEditor.vue` (toolbar, write/preview toggle,
+  full-screen split editor, Ctrl+B/I/K). Covers are cropped to 640x360 and
+  encoded WebP (JPEG fallback) from quality 0.78 down until under the 36 KB
+  soft target (`pickCoverEncoding`, hard cap 190 KB). Presets without a cover
+  show one of the pre-blurred game scenes in
+  `src/assets/images/apex/cover_fallback/` (picked by `coverFallbackHue(id)`),
+  dimmed, with a centred Apex logo and no text. Cards keep a one-line
+  description and reveal the use/revise button only on hover or focus. Cover
+  boxes accept a click or a dropped image; the presets window is opened with
+  `dragDropEnabled: false` so WebView2 delivers HTML5 file drops. The detail
+  author opens the same hover card and filters by that author. Authors can edit title/description
   (`online_preset_update_info`), publish a new version from the current config
   with a note (`online_preset_revise`, original scopes preselected), take a
   preset down / restore it (`online_preset_remove` / `online_preset_restore`;
@@ -771,7 +827,8 @@ noncommercial mirrors and public modified versions are allowed.
   and removes launch option groups containing paths or e-mail addresses. The
   dialog previews exactly those rows per block via ApexSnapshotSection with
   per-block opt-out and lists what was removed; title/description are cleaned
-  of control characters and capped at 80/400. `online_preset_publish` then
+  of control characters and capped at 80/2000 (the description keeps line
+  breaks via `cleanPublishMultiline`). `online_preset_publish` then
   revalidates title, description, kind, and a 256 KiB payload cap natively
   (`online_presets.invalid_publish`); the service schema repeats all checks.
   Successful import sends snapshotImported through the existing config-changed

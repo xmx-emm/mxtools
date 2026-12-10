@@ -39,7 +39,14 @@ function containerRect(): {left: number; top: number; right: number; bottom: num
   const el = root.value?.parentElement;
   if (el) {
     const r = el.getBoundingClientRect();
-    return {left: r.left, top: r.top, right: r.right, bottom: r.bottom};
+    // Never let a container that is momentarily taller/wider than the window
+    // (layout still settling during a resize) push the FAB off screen.
+    return {
+      left: Math.max(0, r.left),
+      top: Math.max(0, r.top),
+      right: Math.min(window.innerWidth, r.right),
+      bottom: Math.min(window.innerHeight, r.bottom),
+    };
   }
   return {left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight};
 }
@@ -132,8 +139,17 @@ async function toggleLock() {
   await apex_store.set_videoconfig_readonly(next);
 }
 
+// Vuetify layout and flex containers settle after the window resize event, so
+// re-anchor on the container's own size changes and on the next frame.
+let resize_frame = 0;
+let container_observer: ResizeObserver | null = null;
 function onResize() {
-  applyPersisted();
+  if (dragging.value) return;
+  cancelAnimationFrame(resize_frame);
+  resize_frame = requestAnimationFrame(() => {
+    resize_frame = 0;
+    applyPersisted();
+  });
 }
 
 const lockColor = computed(() => {
@@ -166,10 +182,18 @@ onMounted(() => {
   positioned.value = true;
   void apex_store.load_videoconfig_readonly();
   window.addEventListener('resize', onResize);
+  const container = root.value?.parentElement;
+  if (container && typeof ResizeObserver !== 'undefined') {
+    container_observer = new ResizeObserver(onResize);
+    container_observer.observe(container);
+  }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize);
+  container_observer?.disconnect();
+  container_observer = null;
+  cancelAnimationFrame(resize_frame);
 });
 </script>
 

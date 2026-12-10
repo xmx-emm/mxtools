@@ -42,7 +42,8 @@ function stopProcessRefresh(clearState = true) {
   }
 }
 
-async function checkProcesses(expectedGeneration: number) {
+// showLoading：仅首次/手动检测让刷新按钮转圈；后台定时轮询静默进行，避免按钮周期性闪烁。
+async function checkProcesses(expectedGeneration: number, showLoading = false) {
   const account = apexStore.active_apex_account;
   if (!account) {
     if (refreshGeneration === expectedGeneration) {
@@ -53,7 +54,7 @@ async function checkProcesses(expectedGeneration: number) {
     }
     return;
   }
-  checking.value = true;
+  if (showLoading) checking.value = true;
   try {
     const [gameRunning, launcherRunningResult] = await Promise.all([
       apexIsRunning(),
@@ -75,7 +76,7 @@ async function checkProcesses(expectedGeneration: number) {
       checkFailed.value = true;
     }
   } finally {
-    if (refreshGeneration === expectedGeneration) {
+    if (showLoading && refreshGeneration === expectedGeneration) {
       checking.value = false;
     }
   }
@@ -93,7 +94,7 @@ function scheduleProcessRefresh(expectedGeneration: number) {
 function startProcessRefresh(clearState = false) {
   stopProcessRefresh(clearState);
   const expectedGeneration = refreshGeneration;
-  void checkProcesses(expectedGeneration).finally(() => {
+  void checkProcesses(expectedGeneration, true).finally(() => {
     scheduleProcessRefresh(expectedGeneration);
   });
 }

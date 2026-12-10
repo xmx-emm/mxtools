@@ -4,6 +4,7 @@ import {parseApexLaunchOptionsString} from '@/utils/game/apex_launch_parse.ts';
 import {normalizeApexCustomLaunchOptions} from '@/utils/game/apex_custom_launch_options.ts';
 import type {ApexStoreThis} from './types.ts';
 import type {ApexConfigMutationMeta} from '@/types/apex_history.ts';
+import type {ApexLauncherAccount} from '@/types/apex.ts';
 import {createApexHistoryTransactionId} from '@/utils/game/apex_history.ts';
 import {
   getApexLaunchOption,
@@ -158,6 +159,53 @@ export const apexLaunchActions = {
       this.custom_launch_options = '';
       return false;
     }
+  },
+
+  /**
+   * 将启动项写入其它账户(不含启动器关闭检测)。逐个写入并返回失败的账户 key,
+   * 一个账户失败不影响其余账户；共享同一个历史事务便于整体回看。
+   */
+  async sync_launch_options_to_accounts(
+    this: ApexStoreThis,
+    accounts: readonly ApexLauncherAccount[],
+    /** A function receives the target's current launch string and returns what to write. */
+    launchOptions: string | ((current: string) => string) = this.launch_options,
+    meta?: ApexConfigMutationMeta,
+  ): Promise<{synced: string[]; failed: string[]}> {
+    const transactionId = meta?.transactionId ?? createApexHistoryTransactionId();
+    const historySource = meta?.historySource ?? 'apply';
+    const synced: string[] = [];
+    const failed: string[] = [];
+    for (const acc of accounts) {
+      const key = `${acc.kind}:${acc.user.id}`;
+      try {
+        if (acc.kind === 'steam') {
+          const id = Number(acc.user.id);
+          if (!Number.isFinite(id) || id <= 0) throw new Error(`无效的 Steam 用户 id: ${acc.user.id}`);
+          const launchOption = typeof launchOptions === 'string'
+            ? launchOptions : launchOptions(await getApexLaunchOption({id}));
+          await setApexLaunchOption({id, launchOption, historySource, transactionId});
+          if (key === this.launcher_selection_key) this.original_launch_options = launchOption;
+        } else {
+          const eaUserId = String(acc.user.id ?? '').trim();
+          if (!/^\d+$/.test(eaUserId)) throw new Error(`无效的 EA 用户 id: ${acc.user.id}`);
+          const launchOption = typeof launchOptions === 'string'
+            ? launchOptions : launchOptions(await getApexLaunchOptionEa({eaUserId}));
+          await setApexLaunchOptionEa({eaUserId, launchOption, historySource, transactionId});
+          if (key === this.launcher_selection_key) this.original_launch_options = launchOption;
+        }
+        synced.push(key);
+      } catch (error) {
+        console.warn('sync apex launch options failed', key, error);
+        failed.push(key);
+      }
+    }
+    if (synced.length) {
+      await emitApexConfigChanged(['launch']).catch(error =>
+        console.warn('notify Apex config change failed', error),
+      );
+    }
+    return {synced, failed};
   },
 
   /** 将当前 launch_options 写入 Steam / EA(不含启动器关闭检测) */

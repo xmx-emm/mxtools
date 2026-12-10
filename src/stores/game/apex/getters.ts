@@ -2,18 +2,14 @@ import {
   ApexMilesLanguages,
   ApexMilesLanguagesDepot,
 } from '@/data/apex_launch_options_config.ts';
-import ApexVideoConfig from '@/data/apex_video_config.ts';
 import {ApexPageTypeEnum} from '@/enum.ts';
 import type {ApexLauncherAccount} from '@/types/apex.ts';
-import {
-  isApexVideoConfigImpl,
-} from '@/types/apex.ts';
 import {useEaStore} from '@/stores/game/ea.ts';
 import {useSteamStore} from '@/stores/game/steam.ts';
 import {buildApexLaunchOptionsString} from '@/utils/game/apex_launch_build.ts';
 import {
+  hasOutOfPresetVideoValues,
   resolveActiveApexAccount,
-  videoConfigValueEquals,
 } from '@/utils/game/apex_store_helpers.ts';
 import type {ApexGetters, ApexState, ApexStoreThis} from './types.ts';
 import {
@@ -32,7 +28,6 @@ function gameSettingsFilesModified(state: ApexState): boolean {
   );
 }
 
-const video_config_value_equals = videoConfigValueEquals;
 
 export const apexGetters: ApexGetters = {
   video_config_needs_generation: (state) => state.video_config_loaded
@@ -93,22 +88,7 @@ export const apexGetters: ApexGetters = {
   },
   /** 当前是否存在选用了 Apex 预设之外档位的设置(需强制只读保护) */
   has_out_of_preset_selection(state: ApexState): boolean {
-    const read = (identifier: string): string =>
-      state.video_config_values[identifier]
-        ?? state.video_config_values[`"${identifier}"`]
-        ?? '';
-    for (const row of ApexVideoConfig) {
-      if (!isApexVideoConfigImpl(row)) continue;
-      if (!row.options?.length) continue;
-      for (const option of row.options) {
-        if (!option.outOfPreset) continue;
-        const matched = Object.entries(option.values).every(([key, value]) =>
-          video_config_value_equals(read(key), value),
-        );
-        if (matched) return true;
-      }
-    }
-    return false;
+    return hasOutOfPresetVideoValues(state.video_config_values);
   },
   is_video_config_modified(state: ApexState): boolean {
     const keys = new Set([

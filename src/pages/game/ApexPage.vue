@@ -8,6 +8,7 @@ import {useToast} from 'vue-toastification';
 import {openApexVideoConfigFolder, openConfigFileFolder, openFolderDetached, parentDirOfFile} from '@/utils/open-folder.ts';
 import ApexApply from '@/components/game/apex/launch/ApexApply.vue';
 import ApexStart from '@/components/game/apex/launch/ApexStart.vue';
+import ApexReadonlyLaunchWarning from '@/components/game/apex/launch/ApexReadonlyLaunchWarning.vue';
 import ApexApexCopyButton from '@/components/game/apex/launch/ApexCopyButton.vue';
 import ApexSelectLaunchOptions from '@/components/game/apex/launch/ApexSelectLaunchOptions.vue';
 import ApexSteamManualDownloadMilesLanguage
@@ -26,6 +27,7 @@ import ApexGameSettings from '@/components/game/apex/settings/ApexGameSettings.v
 import ApexGameSettingsApply from '@/components/game/apex/settings/ApexGameSettingsApply.vue';
 import ApexConfigHistoryDialog from '@/components/game/apex/history/ApexConfigHistoryDialog.vue';
 import ApexResetDefaultsDialog from '@/components/game/apex/history/ApexResetDefaultsDialog.vue';
+import ApexSyncAccountsDialog from '@/components/game/apex/history/ApexSyncAccountsDialog.vue';
 import {openApexConfigSnapshotWindow, openRepairToolWindow} from '@/utils/windows.ts';
 import GameRefreshIconButton from '@/components/game/common/GameRefreshIconButton.vue';
 import GameVersionStatus from '@/components/game/common/GameVersionStatus.vue';
@@ -393,6 +395,8 @@ function open_online_presets() {
     .catch((error) => console.warn('open apex online presets failed', error));
 }
 
+const sync_accounts_dialog = ref(false);
+
 function open_launch_repair() {
   if (!isTauriRuntime) {
     void router.push({
@@ -497,33 +501,7 @@ async function open_config_import() {
           </div>
           <div class="apex-toolbar-control-slot">
             <v-btn
-              size="small"
-              variant="text"
-              density="compact"
-              class="apex-preset-btn"
-              :title="t('apex.configSnapshot.importTip')"
-              :aria-label="t('apex.configSnapshot.importTip')"
-              @click="open_config_import"
-            >
-              <v-icon icon="mdi-tray-arrow-down" size="small" />
-            </v-btn>
-          </div>
-          <div class="apex-toolbar-control-slot">
-            <v-btn
-              size="small"
-              variant="text"
-              density="compact"
-              class="apex-preset-btn"
-              :title="t('apex.configSnapshot.exportTip')"
-              :aria-label="t('apex.configSnapshot.exportTip')"
-              @click="open_config_export"
-            >
-              <v-icon icon="mdi-tray-arrow-up" size="small" />
-            </v-btn>
-          </div>
-          <div class="apex-toolbar-control-slot">
-            <v-btn
-              icon="mdi-hammer-wrench"
+              icon="mdi-heart-pulse"
               size="small"
               variant="text"
               density="compact"
@@ -532,6 +510,40 @@ async function open_config_import() {
               :aria-label="t('apex.launchRepairTip')"
               @click="open_launch_repair"
             />
+          </div>
+          <div class="apex-toolbar-control-slot">
+            <v-menu open-on-hover open-on-click location="bottom end" :open-delay="80" :close-delay="160">
+              <template #activator="{ props }">
+                <v-btn
+                  v-bind="props"
+                  icon="mdi-dots-horizontal"
+                  size="small"
+                  variant="text"
+                  density="compact"
+                  class="apex-preset-btn"
+                  :aria-label="t('apex.toolbarMore')"
+                />
+              </template>
+              <v-list density="compact" min-width="220" class="apex-toolbar-more-menu">
+                <v-list-item
+                  prepend-icon="mdi-tray-arrow-down"
+                  :title="t('apex.configSnapshot.importTip')"
+                  @click="open_config_import"
+                />
+                <v-list-item
+                  prepend-icon="mdi-tray-arrow-up"
+                  :title="t('apex.configSnapshot.exportTip')"
+                  @click="open_config_export"
+                />
+                <v-divider/>
+                <v-list-item
+                  prepend-icon="mdi-account-sync-outline"
+                  :title="t('apex.syncAccounts.menu')"
+                  :disabled="!apex_store.active_apex_account"
+                  @click="sync_accounts_dialog = true"
+                />
+              </v-list>
+            </v-menu>
           </div>
         </div>
         <div class="apex-page-switcher" role="region" :aria-label="t('apex.pageSwitcherLabel')">
@@ -629,6 +641,7 @@ async function open_config_import() {
         <GameVersionStatus game="apex" :platform="apex_store.active_account_is_ea ? 'ea' : 'steam'"
           :ea-user-id="apex_store.active_apex_account?.kind === 'ea' ? apex_store.active_apex_account.user.id : null"/>
         <v-spacer></v-spacer>
+        <ApexReadonlyLaunchWarning/>
         <v-btn-group density="compact" divided>
           <ApexStart/>
           <ApexApply/>
@@ -648,6 +661,7 @@ async function open_config_import() {
         <GameVersionStatus game="apex" :platform="apex_store.active_account_is_ea ? 'ea' : 'steam'"
           :ea-user-id="apex_store.active_apex_account?.kind === 'ea' ? apex_store.active_apex_account.user.id : null"/>
         <v-spacer></v-spacer>
+        <ApexReadonlyLaunchWarning/>
         <v-btn-group density="compact" divided>
           <ApexStart/>
           <ApexVideoConfigApply/>
@@ -667,6 +681,7 @@ async function open_config_import() {
         <GameVersionStatus game="apex" :platform="apex_store.active_account_is_ea ? 'ea' : 'steam'"
           :ea-user-id="apex_store.active_apex_account?.kind === 'ea' ? apex_store.active_apex_account.user.id : null"/>
         <v-spacer></v-spacer>
+        <ApexReadonlyLaunchWarning/>
         <v-btn-group density="compact" divided>
           <ApexStart/>
           <ApexGameSettingsApply/>
@@ -689,6 +704,7 @@ async function open_config_import() {
     <ApexAutoDownloadMilesLanguageEa v-if="apex_store.download_miles_language_auto_dialog_ea"/>
     <ApexConfigHistoryDialog/>
     <ApexResetDefaultsDialog/>
+    <ApexSyncAccountsDialog v-model="sync_accounts_dialog"/>
   </v-col>
 </template>
 <style scoped>

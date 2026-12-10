@@ -57,15 +57,24 @@ describe.each(['steam', 'ea'] as const)('%s quick preset control readback', kind
     }
   });
 
-  it('requires matching launcher and all video resolution fields', () => {
+  it('requires matching launcher and default video resolution fields', () => {
     const store = setup(kind);
     store.prepare_quick_preset(quickPresetScreen, {...gameOnlyPreset({}), enableResolutionPreset: true});
     const complete = {...store.video_config_values};
-    for (const key of Object.keys(complete)) {
+    for (const key of ['setting.configversion', 'setting.defaultres', 'setting.defaultresheight']) {
       const incomplete = {...complete};
       delete incomplete[key];
       expect(resolveQuickPresetInitialControls(quickPresetScreen, store, incomplete).enableResolutionPreset).toBe(false);
     }
+    // In-game saves rewrite last_display_* to the desktop's physical size.
+    const savedInGame = {
+      ...complete, 'setting.last_display_width': '2560', 'setting.last_display_height': '1440',
+    };
+    expect(resolveQuickPresetInitialControls(quickPresetScreen, store, savedInGame).enableResolutionPreset).toBe(true);
+    const withoutLastDisplay = {...complete};
+    delete withoutLastDisplay['setting.last_display_width'];
+    delete withoutLastDisplay['setting.last_display_height'];
+    expect(resolveQuickPresetInitialControls(quickPresetScreen, store, withoutLastDisplay).enableResolutionPreset).toBe(true);
     store.mat_letterbox_aspect_min = 1.59;
     expect(resolveQuickPresetInitialControls(quickPresetScreen, store, complete).enableResolutionPreset).toBe(false);
     store.parse_loaded_launch_string('');

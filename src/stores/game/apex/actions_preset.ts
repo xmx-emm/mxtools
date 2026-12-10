@@ -391,10 +391,12 @@ export const apexPresetActions = {
         }
         throw new Error(`apexQuickPreset.videoVerificationFailed: ${mismatches.join(', ')}`);
       }
-      // Apex can rewrite even normal menu values when it starts. A quick
-      // preset has just verified its full selected set, so preserve that set
-      // regardless of whether any one value is outside the menu's presets.
-      if (Object.keys(videoUpdates).length) {
+      // Same rule as the video config page: only values the in-game menu cannot
+      // express are reverted by Apex on start, so only a final config holding
+      // them needs the read-only lock. Resolution and aspect ratio are re-forced
+      // by the launch options on every start, so any other config stays (or is
+      // made) writable and in-game quality, brightness and volume edits persist.
+      if (this.has_out_of_preset_selection) {
         if (!isApexVideoConfigInitialized(this.original_video_config)) {
           throw new Error('apex.videoConfigNeedsGeneration');
         }
@@ -403,6 +405,9 @@ export const apexPresetActions = {
         }
       } else {
         await this.load_videoconfig_readonly();
+        if (this.is_videoconfig_readonly && !await this.set_videoconfig_readonly(false)) {
+          throw new Error('apexQuickPreset.videoUnlockFailed');
+        }
       }
       completed = true;
       return true;
