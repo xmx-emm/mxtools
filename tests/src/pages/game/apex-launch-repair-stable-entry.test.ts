@@ -13,7 +13,7 @@ const catalogSource = source('../../../../src/pages/windows/AppRepairPage.vue');
 
 describe('Apex Launch Repair stable entry', () => {
   it('is reachable from the toolbar, catalog and route without the Beta switch', () => {
-    expect(apexPageSource).toMatch(/<div class="apex-toolbar-control-slot">\s*<v-btn\s+icon="mdi-hammer-wrench"/);
+    expect(apexPageSource).toMatch(/<div class="apex-toolbar-control-slot">\s*<v-btn\s+icon="mdi-heart-pulse"/);
     expect(apexPageSource).not.toContain('apex-beta-tool-slot');
     expect(catalogSource).toMatch(
       /target: 'apex-launch',[\s\S]{0,200}descriptionKey: 'appRepair\.catalog\.apexLaunchDescription',\s*\},/,

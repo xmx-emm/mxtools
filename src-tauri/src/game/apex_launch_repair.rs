@@ -29,6 +29,7 @@ const ACTION_ORDER: &[&str] = &[
     "close_apex",
     "close_launcher",
     "close_conflicting_apps",
+    "clear_config_readonly",
     "clear_apex_pso_cache",
     "clear_apex_assets_cache",
     "clear_eac_cache",
@@ -933,16 +934,25 @@ mod windows_impl {
             }
         }
         let options = launch_options(target).unwrap_or_default();
+        // 只读配置会让游戏内修改在下次启动时被丢弃，按问题上报并提供一键解除。
+        let mut actions = Vec::new();
+        if !readonly.is_empty() {
+            actions.push(ApexLaunchRepairAction::batch(
+                "clear_config_readonly",
+                false,
+                false,
+                true,
+            ));
+        }
+        actions.push(ApexLaunchRepairAction::confirm("reset_apex_config"));
         ApexLaunchRepairCheckResult::new(
             "configuration",
-            if unreadable.is_empty() {
-                if present == 0 && options.is_empty() {
-                    ApexLaunchRepairCheckStatus::Info
-                } else {
-                    ApexLaunchRepairCheckStatus::Pass
-                }
-            } else {
+            if !unreadable.is_empty() || !readonly.is_empty() {
                 ApexLaunchRepairCheckStatus::Warning
+            } else if present == 0 && options.is_empty() {
+                ApexLaunchRepairCheckStatus::Info
+            } else {
+                ApexLaunchRepairCheckStatus::Pass
             },
             if !unreadable.is_empty() {
                 "unreadable"
@@ -960,7 +970,7 @@ mod windows_impl {
         .with_param("unreadable", unreadable.join(", "))
         .with_param("readOnly", readonly.join(", "))
         .with_param("hasLaunchOptions", !options.is_empty())
-        .with_actions(vec![ApexLaunchRepairAction::confirm("reset_apex_config")])
+        .with_actions(actions)
     }
 
     fn check_apex_cache() -> ApexLaunchRepairCheckResult {
@@ -1217,6 +1227,32 @@ mod windows_impl {
             .join(product_id))
     }
 
+    /// 解除 Apex 个人配置文件的只读属性，返回实际改动的文件。
+    #[allow(clippy::permissions_set_readonly_false)]
+    fn clear_config_readonly() -> Result<Vec<String>, String> {
+        let mut changed = Vec::new();
+        for kind in [
+            ApexConfigFileKind::VideoConfig,
+            ApexConfigFileKind::Settings,
+            ApexConfigFileKind::Profile,
+        ] {
+            let Ok(path) = get_apex_config_path(kind) else {
+                continue;
+            };
+            let Ok(metadata) = fs::metadata(&path) else {
+                continue;
+            };
+            if !metadata.is_file() || !metadata.permissions().readonly() {
+                continue;
+            }
+            let mut permissions = metadata.permissions();
+            permissions.set_readonly(false);
+            fs::set_permissions(&path, permissions).map_err(|error| error.to_string())?;
+            changed.push(path.to_string_lossy().to_string());
+        }
+        Ok(changed)
+    }
+
     fn perform_user_action(
         target: &ApexLaunchRepairTarget,
         action: &str,
@@ -1225,6 +1261,7 @@ mod windows_impl {
             "close_apex" => kill_processes(APEX_PROCESS_NAMES),
             "close_launcher" => kill_processes(launcher_processes(target.launcher()?)),
             "close_conflicting_apps" => kill_processes(CONFLICT_PROCESS_NAMES),
+            "clear_config_readonly" => clear_config_readonly(),
             "clear_apex_pso_cache" => {
                 let root = get_apex_local_folder_path()?;
                 let path = root.join("psoCache.pso");

@@ -26,6 +26,7 @@ import {
   apexLaunchRepairLoadFailurePhase,
   apexLaunchRepairLoadPhase,
   INITIAL_APEX_LAUNCH_REPAIR_PHASE,
+  isApexLaunchRepairResultHealthy,
   type ApexLaunchRepairPhase,
 } from '@/utils/apex-launch-repair-state.ts';
 import {
@@ -69,6 +70,7 @@ const completedCheckCount = ref(0);
 const resetDialog = ref(false);
 const resettingConfig = ref(false);
 const externalDialogAction = ref<ExternalActionId | null>(null);
+const showHealthy = ref(false);
 let operationGeneration = 0;
 let initializeGeneration = 0;
 let unlistenAccount: UnlistenFn | null = null;
@@ -175,6 +177,29 @@ const stageIcon = computed(() => {
         : 'mdi-check-circle';
   return phase.value === 'repairing' ? 'mdi-auto-fix' : 'mdi-shield-search';
 });
+type CheckRow =
+  | {kind: 'check'; id: string; index: number; healthy: boolean}
+  | {kind: 'healthy-toggle'; count: number};
+const splitResults = computed(() => hasReport.value && phase.value !== 'scanning');
+// Once a report exists, problems stay on top and healthy checks fold into one
+// expandable row so the window only asks for attention where it is needed.
+const checkRows = computed<CheckRow[]>(() => {
+  const rows = APEX_LAUNCH_REPAIR_CHECK_IDS.map((id, index) => ({
+    kind: 'check' as const,
+    id,
+    index,
+    healthy: splitResults.value && isApexLaunchRepairResultHealthy(resultFor(id)),
+  }));
+  if (!splitResults.value) return rows;
+  const healthy = rows.filter(row => row.healthy);
+  const issues = rows.filter(row => !row.healthy);
+  if (!healthy.length) return issues;
+  return [
+    ...issues,
+    {kind: 'healthy-toggle', count: healthy.length},
+    ...(showHealthy.value ? healthy : []),
+  ];
+});
 const statusIcons: Record<Exclude<UiStatus, 'checking'>, string> = {
   pending: 'mdi-dots-horizontal-circle-outline',
   pass: 'mdi-check-circle',
@@ -266,6 +291,7 @@ function clearReport() {
   checkedAtMs.value = null;
   currentCheckId.value = null;
   completedCheckCount.value = 0;
+  showHealthy.value = false;
 }
 
 function browserPreviewResults(): ApexLaunchRepairCheckResult[] {
@@ -281,7 +307,16 @@ function browserPreviewResults(): ApexLaunchRepairCheckResult[] {
       actions: [{id: 'repair_ea_anticheat', mode: 'batch', requiresAdmin: true, restartRequired: false, recommended: true}],
     },
     {id: 'crash_logs', status: 'info', detailCode: 'detected', params: {}, actions: []},
-    {id: 'configuration', status: 'info', detailCode: 'customLaunchOptions', params: {}, actions: []},
+    {
+      id: 'configuration',
+      status: 'warning',
+      detailCode: 'readOnly',
+      params: {readOnly: 'videoconfig.txt, settings.cfg'},
+      actions: [
+        {id: 'clear_config_readonly', mode: 'batch', requiresAdmin: false, restartRequired: false, recommended: true},
+        {id: 'reset_apex_config', mode: 'confirm', requiresAdmin: false, restartRequired: false, recommended: false},
+      ],
+    },
     {
       id: 'apex_cache',
       status: 'warning',
@@ -333,6 +368,7 @@ async function runBrowserPreviewScan() {
   checkedAtMs.value = Date.now();
   currentCheckId.value = null;
   phase.value = 'ready';
+  selectRecommended();
 }
 
 async function initialize(accountKeyToRestore: string | null) {
@@ -388,6 +424,7 @@ async function scan() {
     results.value = [...workingResults.value];
     checkedAtMs.value = Date.now();
     phase.value = 'ready';
+    selectRecommended();
   } catch (error) {
     if (generation !== operationGeneration) return;
     if (!hadReport && workingResults.value.length > 0) {
@@ -658,28 +695,42 @@ onBeforeUnmount(() => {
             </div>
           </v-alert>
 
-        <article
-          v-for="(checkId, index) in APEX_LAUNCH_REPAIR_CHECK_IDS"
-          :key="checkId"
-          class="apex-launch-repair-check"
-          :class="{'apex-launch-repair-check--active': currentCheckId === checkId}"
+        <template v-for="row in checkRows" :key="row.kind === 'check' ? row.id : 'healthy-toggle'">
+        <button
+          v-if="row.kind === 'healthy-toggle'"
+          type="button"
+          class="apex-launch-repair-healthy-toggle"
+          :aria-expanded="showHealthy"
+          @click="showHealthy = !showHealthy"
         >
-          <div class="apex-launch-repair-check__index">{{ index + 1 }}</div>
+          <v-icon icon="mdi-check-circle" color="success" size="16" />
+          <span>{{ t('apexLaunchRepair.healthyGroup', {count: row.count}) }}</span>
+          <v-icon :icon="showHealthy ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="18" />
+        </button>
+        <article
+          v-else
+          class="apex-launch-repair-check"
+          :class="{
+            'apex-launch-repair-check--active': currentCheckId === row.id,
+            'apex-launch-repair-check--healthy': row.healthy,
+          }"
+        >
+          <div class="apex-launch-repair-check__index">{{ row.index + 1 }}</div>
           <div class="apex-launch-repair-check__content">
             <div class="apex-launch-repair-check__heading">
-              <h2>{{ checkTitle(checkId) }}</h2>
-              <p>{{ checkDescription(checkId) }}</p>
+              <h2>{{ checkTitle(row.id) }}</h2>
+              <p v-if="!resultFor(row.id)">{{ checkDescription(row.id) }}</p>
             </div>
-            <div v-if="resultFor(checkId)" class="apex-launch-repair-check__detail">
-              {{ checkDetail(checkId) }}
+            <div v-if="resultFor(row.id)" class="apex-launch-repair-check__detail">
+              {{ checkDetail(row.id) }}
             </div>
           </div>
           <div
             class="apex-launch-repair-check__status"
-            :class="`apex-launch-repair-check__status--${statusFor(checkId)}`"
+            :class="`apex-launch-repair-check__status--${statusFor(row.id)}`"
           >
             <v-progress-circular
-              v-if="statusFor(checkId) === 'checking'"
+              v-if="statusFor(row.id) === 'checking'"
               indeterminate
               color="primary"
               :size="14"
@@ -687,18 +738,18 @@ onBeforeUnmount(() => {
             />
             <v-icon
               v-else
-              :icon="statusIcons[statusFor(checkId) as Exclude<UiStatus, 'checking'>]"
-              :color="statusColor(statusFor(checkId))"
+              :icon="statusIcons[statusFor(row.id) as Exclude<UiStatus, 'checking'>]"
+              :color="statusColor(statusFor(row.id))"
               size="16"
             />
-            <span>{{ t(`apexLaunchRepair.status.${statusFor(checkId)}`) }}</span>
+            <span>{{ t(`apexLaunchRepair.status.${statusFor(row.id)}`) }}</span>
           </div>
           <div
-            v-if="batchActions(resultFor(checkId)).length"
+            v-if="batchActions(resultFor(row.id)).length"
             class="apex-launch-repair-check__actions"
           >
             <label
-              v-for="action in batchActions(resultFor(checkId))"
+              v-for="action in batchActions(resultFor(row.id))"
               :key="action.id"
               class="apex-launch-repair-action"
             >
@@ -726,11 +777,11 @@ onBeforeUnmount(() => {
           </div>
 
           <div
-            v-if="directActions(resultFor(checkId)).length"
+            v-if="directActions(resultFor(row.id)).length"
             class="apex-launch-repair-check__direct-actions"
           >
             <v-btn
-              v-for="action in directActions(resultFor(checkId))"
+              v-for="action in directActions(resultFor(row.id))"
               :key="action.id"
               class="apex-launch-repair-command"
               variant="tonal"
@@ -742,6 +793,7 @@ onBeforeUnmount(() => {
             </v-btn>
           </div>
         </article>
+        </template>
         </main>
 
         <footer class="apex-launch-repair-footer">
@@ -750,16 +802,6 @@ onBeforeUnmount(() => {
           <span>{{ t('apexLaunchRepair.selectionHint') }}</span>
         </div>
         <div class="apex-launch-repair-footer__actions">
-          <v-btn
-            v-if="hasReport"
-            class="apex-launch-repair-command"
-            variant="text"
-            prepend-icon="mdi-format-list-bulleted-square"
-            :disabled="isBusy || !target"
-            @click="selectRecommended"
-          >
-            {{ t('apexLaunchRepair.selectRecommended') }}
-          </v-btn>
           <v-btn
             v-if="hasReport"
             class="apex-launch-repair-command"
@@ -1096,6 +1138,47 @@ onBeforeUnmount(() => {
 
 .apex-launch-repair-check--active {
   background: rgba(var(--v-theme-primary), 0.045);
+}
+
+.apex-launch-repair-check--healthy {
+  padding-block: 3px;
+  background: var(--app-layer-muted);
+}
+
+.apex-launch-repair-check--healthy h2 {
+  color: rgba(var(--v-theme-on-surface), 0.7);
+  font-weight: 600;
+}
+
+.apex-launch-repair-healthy-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--app-control-height-compact);
+  padding: 4px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--app-border);
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.apex-launch-repair-healthy-toggle span {
+  flex: 1 1 auto;
+}
+
+.apex-launch-repair-healthy-toggle:hover {
+  background: var(--app-hover);
+}
+
+.apex-launch-repair-healthy-toggle:focus-visible {
+  outline: 2px solid rgba(var(--v-theme-primary), 0.6);
+  outline-offset: -2px;
 }
 
 .apex-launch-repair-check__index {

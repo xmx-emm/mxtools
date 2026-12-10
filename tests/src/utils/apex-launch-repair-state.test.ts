@@ -5,6 +5,7 @@ import {
   apexLaunchRepairLoadFailurePhase,
   apexLaunchRepairLoadPhase,
   INITIAL_APEX_LAUNCH_REPAIR_PHASE,
+  isApexLaunchRepairResultHealthy,
 } from '@/utils/apex-launch-repair-state.ts';
 
 const pageSource = readFileSync(
@@ -44,15 +45,16 @@ describe('Apex launch repair state and contracts', () => {
     expect(backendPositions).toEqual([...backendPositions].sort((a, b) => a - b));
   });
 
-  it('defaults batch actions to unchecked and keeps config reset separate', () => {
+  it('preselects recommended batch actions after a scan and keeps config reset separate', () => {
     expect(pageSource).toContain('const selectedActions = ref<string[]>([])');
+    expect(pageSource.match(/phase\.value = 'ready';\s*selectRecommended\(\);/g)).toHaveLength(2);
     expect(pageSource).toContain("action.mode === 'batch'");
     expect(pageSource).toContain("actionId === 'reset_apex_config'");
     expect(pageSource).toContain('await apexStore.reset_apex_to_defaults()');
   });
 
   it('places the repair icon after the quick-preset button, at the end of the toolbar', () => {
-    expect(apexPageSource.indexOf('mdi-hammer-wrench')).toBeGreaterThan(
+    expect(apexPageSource.indexOf('mdi-heart-pulse')).toBeGreaterThan(
       apexPageSource.indexOf('icon="mdi-lightning-bolt"'),
     );
   });
@@ -83,7 +85,7 @@ describe('Apex launch repair state and contracts', () => {
     );
     expect(pageSource).toContain('class="apex-launch-repair-summary__status-icon"');
     expect(pageSource).toContain('class="apex-launch-repair-check__status"');
-    expect(pageSource).toContain('v-if="resultFor(checkId)" class="apex-launch-repair-check__detail"');
+    expect(pageSource).toContain('v-if="resultFor(row.id)" class="apex-launch-repair-check__detail"');
     expect(pageSource).not.toContain('size="44"');
 
     const dialogSource = pageSource.slice(pageSource.indexOf('<v-dialog'));
@@ -93,5 +95,24 @@ describe('Apex launch repair state and contracts', () => {
     for (const status of ['checking', 'pass', 'info', 'warning', 'error']) {
       expect(pageSource).toContain(`.apex-launch-repair-check__status--${status}`);
     }
+  });
+
+  it('folds healthy results and keeps actionable ones visible', () => {
+    const base = {id: 'runtime', detailCode: 'healthy', params: {}, actions: []};
+    const batch = {id: 'clear_config_readonly', mode: 'batch' as const, requiresAdmin: false, restartRequired: false, recommended: true};
+    const external = {id: 'open_runtime_help', mode: 'external' as const, requiresAdmin: false, restartRequired: false, recommended: false};
+    expect(isApexLaunchRepairResultHealthy(undefined)).toBe(false);
+    expect(isApexLaunchRepairResultHealthy({...base, status: 'pass'})).toBe(true);
+    expect(isApexLaunchRepairResultHealthy({...base, status: 'info', actions: [external]})).toBe(true);
+    expect(isApexLaunchRepairResultHealthy({...base, status: 'info', actions: [batch]})).toBe(false);
+    expect(isApexLaunchRepairResultHealthy({...base, status: 'warning'})).toBe(false);
+    expect(pageSource).toContain("t('apexLaunchRepair.healthyGroup', {count: row.count})");
+  });
+
+  it('reports read-only config files as a warning with a one-click unlock', () => {
+    const configurationCheck = backendSource.split('fn check_configuration')[1]?.split('fn check_apex_cache')[0] ?? '';
+    expect(configurationCheck).toContain('!unreadable.is_empty() || !readonly.is_empty()');
+    expect(configurationCheck).toContain('"clear_config_readonly"');
+    expect(backendSource).toContain('"clear_config_readonly" => clear_config_readonly()');
   });
 });
