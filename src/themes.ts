@@ -18,16 +18,16 @@ export const accentThemes: AccentTheme[] = [
   {
     id: 'apex-red',
     nameKey: 'settings.accentApexRed',
-    previewColors: ['#4A0B0E', '#7F1418', '#B51F24', '#DA292A', '#FF7070', '#FFC4C4'],
+    previewColors: ['#4A0B0E', '#7F1418', '#B51F24', '#D04A4C', '#EB8585', '#FFC4C4'],
     light: {
-      primary: '#DA292A',
-      gradient: ['#DA292A', '#A91D22'],
-      shadow: 'rgba(218,41,42,0.27)',
+      primary: '#D04A4C',
+      gradient: ['#D04A4C', '#A83A3D'],
+      shadow: 'rgba(208,74,76,0.27)',
     },
     dark: {
-      primary: '#FF7070',
-      gradient: ['#FF7070', '#E33E43'],
-      shadow: 'rgba(255,112,112,0.3)',
+      primary: '#EB8585',
+      gradient: ['#EB8585', '#D45A5E'],
+      shadow: 'rgba(235,133,133,0.3)',
     },
   },
   {
