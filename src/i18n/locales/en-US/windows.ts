@@ -863,7 +863,7 @@ export const windowsMessages = {
       deleteSuccess: 'Deleted',
       managerTitle: 'Context menu manager',
       managerSubtitle: 'Enable or disable existing static shell items and handlers (system items need admin)',
-      searchPlaceholder: 'Search by name or key…',
+      searchPlaceholder: 'Search by name or key',
       scopeAll: 'All scopes',
       scopes: {
         file: 'File',

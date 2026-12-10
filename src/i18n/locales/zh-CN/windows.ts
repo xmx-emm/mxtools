@@ -952,7 +952,7 @@ export const windowsMessages = {
       deleteSuccess: '已删除',
       managerTitle: '右键菜单管理',
       managerSubtitle: '启用或禁用已有的静态菜单项与扩展（系统项需管理员权限）',
-      searchPlaceholder: '搜索显示名或键名…',
+      searchPlaceholder: '搜索显示名或键名',
       scopeAll: '全部作用域',
       scopes: {
         file: '文件',

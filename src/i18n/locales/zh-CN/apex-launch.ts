@@ -18,7 +18,7 @@ export const apexLaunchMessages = {
       aspectMinLabel: '最小宽高比下限',
       filterAll: '全部',
       filterNormal: '常用',
-      filterSearchPlaceholder: '搜索启动项…',
+      filterSearchPlaceholder: '搜索启动项',
       customLaunchOptionsLabel: '自定义启动项',
       customLaunchOptionsPlaceholder: '+exec "autoexec.cfg"',
     },

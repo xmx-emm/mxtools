@@ -10,6 +10,7 @@ import {
 } from '@/types/apex.ts';
 import {ApexFilterEnum} from '@/enum.ts';
 import {useApexStore} from '@/stores/game/apex.ts';
+import OptionHelpButton from '@/components/game/common/OptionHelpButton.vue';
 import ApexNumberInput from '@/components/game/apex/common/ApexNumberInput.vue';
 import ApexVideoConfigFilter from '@/components/game/apex/video_config/ApexVideoConfigFilter.vue';
 import ApexVideoConfigRecoveryNotice from '@/components/game/apex/video_config/ApexVideoConfigRecoveryNotice.vue';
@@ -301,6 +302,7 @@ onBeforeUnmount(() => {
             <template v-slot:title>
               <div class="d-flex flex-row align-center">
                 <p style="font-size: 15px">{{ translateText(item.name) }}</p>
+                <OptionHelpButton v-if="item.tip" @help="apex_store.showTip(item as any)"/>
                 <ApexListItemBadges
                   :uncommon="isHiddenInNormalFilter(item)"
                   :not-in-game-settings="!!item.not_in_game_settings"

@@ -15,6 +15,7 @@ vi.mock('vue', async () => ({
   ...await vi.importActual<typeof import('vue')>('vue'),
   useSSRContext: () => ({modules: new Set()}),
 }));
+vi.mock('@/components/common/AppContextMenu.vue', () => ({__esModule: true, default: {render: () => null}}));
 vi.mock('vuetify/components/VApp', () => ({VApp: {template: '<slot />'}}));
 vi.mock('vuetify/components/VDialog', () => ({VDialog: {template: '<slot />'}}));
 vi.mock('vuetify/components/VCard', () => ({

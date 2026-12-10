@@ -18,7 +18,7 @@ export const apexLaunchMessages = {
       aspectMinLabel: 'Minimum aspect ratio',
       filterAll: 'All',
       filterNormal: 'Common',
-      filterSearchPlaceholder: 'Search launch options…',
+      filterSearchPlaceholder: 'Search launch options',
       customLaunchOptionsLabel: 'Custom launch options',
       customLaunchOptionsPlaceholder: '+exec "autoexec.cfg"',
     },

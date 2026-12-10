@@ -9,6 +9,9 @@ import {appConfirmationState} from '@/utils/app_confirmation.ts';
 const AppConfirmationDialog = defineAsyncComponent(
   () => import('@/components/common/AppConfirmationDialog.vue'),
 );
+const AppContextMenu = defineAsyncComponent(
+  () => import('@/components/common/AppContextMenu.vue'),
+);
 const AppUpdateDialog = defineAsyncComponent(
   () => import('@/components/common/AppUpdateDialog.vue'),
 );
@@ -84,6 +87,7 @@ onBeforeUnmount(() => {
     <router-view class="not_scrollbar"/>
     <AppConfirmationDialog v-if="confirmationLoaded"/>
     <AppUpdateDialog v-if="isTauriRuntime"/>
+    <AppContextMenu/>
   </v-app>
 </template>
 

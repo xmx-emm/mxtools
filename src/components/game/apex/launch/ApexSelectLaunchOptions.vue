@@ -6,6 +6,7 @@ import {ApexFilterEnum} from '@/enum.ts';
 import {useI18n} from 'vue-i18n';
 import ApexLaunchOptionsConfig from '@/data/apex_launch_options_config.ts';
 import {isSteamLaunchOptionsImpl, SteamLaunchOptionsImpl} from '@/types/steam.ts';
+import OptionHelpButton from '@/components/game/common/OptionHelpButton.vue';
 import ApexLanguage from '@/components/game/apex/launch/language/ApexLanguage.vue';
 import ApexForcedResolutionPreset from '@/components/game/apex/launch/preset/ApexForcedResolutionPreset.vue';
 import ApexAspectPreset from '@/components/game/apex/launch/preset/ApexAspectPreset.vue';
@@ -407,6 +408,7 @@ const displayedLaunchOptions = computed((): ApexConfigRow[] => {
             <template v-slot:title>
               <div class="d-flex flex-row align-center">
                 <p class="apex-option-title">{{ translateApexLaunchOptionText(item?.name) }}</p>
+                <OptionHelpButton @help="apex_store.showTip(<SteamLaunchOptionsImpl>item)"/>
                 <ApexListItemBadges :uncommon="!!item.hide_in_normal_filter"/>
                 <v-chip
                   v-if="item.is_new && !settings_store.apexNewItemsSeen.includes(item.identifier ?? '')"

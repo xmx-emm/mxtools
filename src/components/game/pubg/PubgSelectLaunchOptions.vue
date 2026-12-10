@@ -7,6 +7,7 @@ import {useToast} from 'vue-toastification';
 import PubgLaunchOptionsConfig from '@/data/pubg_launch_options_config.ts';
 import {isSteamLaunchOptionsImpl, SteamLaunchOptionsImpl} from '@/types/steam.ts';
 import {usePubgStore} from '@/stores/game/pubg.ts';
+import OptionHelpButton from '@/components/game/common/OptionHelpButton.vue';
 import PubgNumberInput from '@/components/game/pubg/common/PubgNumberInput.vue';
 import ResolutionPreset from '@/components/game/common/ResolutionPreset.vue';
 import FpsPreset from '@/components/game/common/FPSPreset.vue';
@@ -283,6 +284,7 @@ const maxMemDisplayProxy = computed({
           <template #title>
             <div class="d-flex flex-row align-center w-100 min-width-0">
               <p class="pubg-title-text">{{ translatePubgLaunchOptionText(raw?.name) }}</p>
+              <OptionHelpButton @help="pubg_store.showTip(raw)"/>
               <v-spacer />
               <p class="parameter_info text-truncate" :class="parameterInfoClass(raw)">
                 {{ getParameterPreview(raw) }}
