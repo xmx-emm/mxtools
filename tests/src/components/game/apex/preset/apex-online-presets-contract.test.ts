@@ -29,8 +29,9 @@ describe('apex online presets contract', () => {
 
   it('uses anonymous use flow that lands in the existing import preview transaction', () => {
     expect(panel).toContain('onlinePresetUse(preset.id)');
-    expect(panel).toContain('parseApexConfigSnapshot(JSON.stringify(result.payload))');
-    expect(panel).toContain("await openApexConfigSnapshotWindow('import', undefined, apex_store.launcher_selection_key, JSON.stringify(snapshot))");
+    // Online payloads pass the shared boundary (parse + strip monitor geometry) before the preview.
+    expect(panel).toContain('await openOnlinePresetSnapshot(result.payload)');
+    expect(panel).toContain('parseOnlinePresetPayload(payload)');
   });
 
   it('gates publish, comment, and report on the online account state', () => {

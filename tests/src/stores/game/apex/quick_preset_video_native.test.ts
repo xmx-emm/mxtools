@@ -7,6 +7,7 @@ import {createPinia, setActivePinia} from 'pinia';
 import type {ApexConfigMutationRequest} from '@/types/apex_history.ts';
 import {quickPresetVideoConfigToggles} from '@/data/presets/apex_quick_preset.ts';
 import {initVideoOptionsForDialog, resolveQuickPresetInitialControls} from '@/utils/game/apex_quick_preset.ts';
+import {hasOutOfPresetVideoValues} from '@/utils/game/apex_store_helpers.ts';
 
 const mocks = vi.hoisted(() => ({
   getApexLaunchOption: vi.fn(), getApexLaunchOptionEa: vi.fn(), getApexGameSettings: vi.fn(),
@@ -89,7 +90,9 @@ describe.skipIf(!nativeExe).each(['steam', 'ea'] as const)('%s preset through na
       enableGraphicsPreset: selected === 'all', aspectValue: 4 / 3,
     });
     expect(await store.apply_quick_preset_persist()).toBe(true);
-    expect(native().readonly).toBe(true);
+    // Only a result the in-game menu cannot express is locked read-only.
+    const applied = native();
+    expect(applied.readonly).toBe(hasOutOfPresetVideoValues(applied.values));
     const writtenKeys = new Set(Object.keys(mocks.mutateApexConfig.mock.calls[0]![0].request.videoUpdates));
     const untouched = Object.fromEntries(Object.entries(baselineValues).filter(([key]) => !writtenKeys.has(key)));
     const launch = store.launch_options;

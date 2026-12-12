@@ -7,6 +7,7 @@ import {createPinia, setActivePinia} from 'pinia';
 import type {ApexConfigMutationRequest, ApexConfigMutationResult, ApexResetResult} from '@/types/apex_history.ts';
 import {buildDefaultGameSettingOptions, quickPresetLaunchOptionToggles, quickPresetVideoConfigToggles} from '@/data/presets/apex_quick_preset.ts';
 import {initGameSettingOptionsForDialog, initLaunchOptionsForDialog, initVideoOptionsForDialog, resolveQuickPresetInitialControls} from '@/utils/game/apex_quick_preset.ts';
+import {hasOutOfPresetVideoValues} from '@/utils/game/apex_store_helpers.ts';
 
 const mocks = vi.hoisted(() => ({
   resetApexToGameDefaults: vi.fn(), getApexLaunchOption: vi.fn(), getApexLaunchOptionEa: vi.fn(),
@@ -93,7 +94,8 @@ describe.skipIf(!nativeExe).each(['steam', 'ea'] as const)('%s reset followed by
     expect(await store.apply_quick_preset_persist()).toBe(true);
     const written = native<NativeReadback>(kind, 'read');
     expect(Object.keys(written.videoConfig!)).toHaveLength(42);
-    expect(written.readonly).toBe(true);
+    // Only a result the in-game menu cannot express is locked read-only.
+    expect(written.readonly).toBe(hasOutOfPresetVideoValues(written.videoConfig!));
     if (all) {
       expect(written.videoConfig).toMatchObject({'setting.mat_vsync_mode': '0', 'setting.shadow_enable': '0'});
       expect(written.gameSettingsReport!.bindings.some(b => b.input === 'MOUSE2' && b.command === '+zoom')).toBe(true);

@@ -37,7 +37,7 @@ import type {
   OnlinePresetVersion,
 } from '@/types/online.ts';
 import type {ApexConfigSnapshot} from '@/types/apex_config_snapshot.ts';
-import {buildApexConfigSnapshot, parseApexConfigSnapshot} from '@/utils/game/apex_config_snapshot.ts';
+import {buildApexConfigSnapshot} from '@/utils/game/apex_config_snapshot.ts';
 import {
   buildPublishPayload,
   cleanPublishMultiline,
@@ -54,9 +54,8 @@ import ApexLegendsIcon from '@/components/icons/ApexLegendsIcon.vue';
 import coverScene1 from '@/assets/images/apex/cover_fallback/scene_1.webp';
 import coverScene2 from '@/assets/images/apex/cover_fallback/scene_2.webp';
 import coverScene3 from '@/assets/images/apex/cover_fallback/scene_3.webp';
-import {openApexConfigSnapshotWindow} from '@/utils/windows.ts';
 import {onlinePresetShareUrl, parseOnlinePresetReference} from '@/utils/game/apex_online_preset_link.ts';
-import {openOnlinePresetPreview} from '@/utils/game/apex_online_preset_open.ts';
+import {openOnlinePresetPreview, openOnlinePresetSnapshot, parseOnlinePresetPayload} from '@/utils/game/apex_online_preset_open.ts';
 import {onlinePresetErrorText} from '@/utils/game/apex_online_preset_errors.ts';
 import {writeText} from '@tauri-apps/plugin-clipboard-manager';
 import {openUrl} from '@tauri-apps/plugin-opener';
@@ -276,7 +275,7 @@ async function load_detail_config(id: string) {
   detail_config_loading.value = true;
   try {
     const payload = usePreviewFixtures ? onlinePresetPreviewPayload(id) : (await onlinePresetDetail(id)).payload;
-    const snapshot = parseApexConfigSnapshot(JSON.stringify(payload));
+    const snapshot = parseOnlinePresetPayload(payload);
     if (request_id === detail_config_request) detail_config_snapshot.value = snapshot;
   } catch (error) {
     if (request_id !== detail_config_request) return;
@@ -626,8 +625,7 @@ async function use_preset(preset: OnlinePresetListItem) {
   using_id.value = preset.id;
   try {
     const result = await onlinePresetUse(preset.id);
-    const snapshot = parseApexConfigSnapshot(JSON.stringify(result.payload));
-    await openApexConfigSnapshotWindow('import', undefined, apex_store.launcher_selection_key, JSON.stringify(snapshot));
+    await openOnlinePresetSnapshot(result.payload);
   } catch (error) {
     toast_error(error);
   } finally {
