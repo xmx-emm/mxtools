@@ -25,7 +25,13 @@ npm run "build window msix"
 - 包不签名，商店上传后会自动签名。
 - 版本号取自 `tauri.conf.json`，格式为 `X.Y.Z.0`。每次提交的版本号必须比上次高。
 
+也可以直接用发布工作流的产物：每次 **Publish signed Windows release** 成功后，
+在该次运行页面的 Artifacts 中下载 `microsoft-store-msix`，解压得到 `.msix`。
+
 ## 3. 提交
+
+新版本在 Partner Center 中点 **更新**（或“创建新提交”），只替换“程序包”页的 `.msix`，
+其余页面沿用上次内容，有变化时再改“商店一览”的描述/截图，然后提交认证。
 
 在“程序包”页上传 `.msix`，然后填写年龄分级、商店描述和截图。
 
@@ -45,54 +51,86 @@ npm run "build window msix"
 
 被拒后重新提交：提高版本号后重新打包上传，在“认证说明”里写明已移除 `allowElevation` 和 `unvirtualizedResources`，只保留 `runFullTrust`。
 
-### 商店描述（中文）
+### 商店文案
 
-> 萌新工具箱是一款完全免费的游戏配置工具：没有付费功能、没有广告、不收集遥测数据。
->
-> **Apex 英雄**
-> - 可视化编辑画面配置（videoconfig）、游戏设置和启动项，修改前可预览差异并自动备份。
-> - 导入、导出和分享配置预设；可选登录后浏览和发布在线预设。
-> - 检查语音包是否完整，提供手动下载指引；诊断常见的游戏启动问题。
->
-> **PUBG：绝地求生**
-> - 管理启动项和常用配置。
->
-> **Windows 工具**
-> - 网络修复、远程桌面、文件夹共享、输入法、端口转发、雷蛇鼠标回报率等常用设置。
->
-> 本应用只修改本地配置文件和启动选项，不读写游戏内存、不注入代码、不提供任何作弊功能。
->
-> 系统更改说明：网络修复、远程桌面、文件夹共享、端口转发等功能会修改 Windows 系统设置，每次操作都需要你确认，并经 Windows UAC 授权后执行。
->
-> 本应用为独立第三方工具，与 Electronic Arts、Respawn Entertainment、KRAFTON、PUBG Studios、Razer、Valve 均无关联，也未获其认可。所有商标归各自权利人所有。
+Partner Center 的描述框是纯文本，不渲染 Markdown：直接复制下面代码块里的内容，
+不要带 `>`、`**` 或 `-`，列表用全角“•”。
 
-### Store description (English)
+简短描述（≤ 200 字，显示在“获取”按钮上方）：
 
-> MXTools is a completely free game configuration toolkit: no paid features, no ads, no telemetry.
->
-> **Apex Legends**
-> - Edit video config, game settings and launch options visually, with a diff preview and automatic backups.
-> - Import, export and share presets; optionally sign in to browse and publish online presets.
-> - Check voice pack completeness with manual download guidance, and diagnose common launch problems.
->
-> **PUBG: BATTLEGROUNDS**
-> - Manage launch options and common settings.
->
-> **Windows tools**
-> - Network repair, Remote Desktop, folder sharing, input method, port forwarding and Razer mouse polling rate.
->
-> MXTools only edits local configuration files and launch options. It never reads or writes game memory, injects code or provides cheats.
->
-> System changes: network repair, Remote Desktop, folder sharing and port forwarding change Windows settings. Each action asks for your confirmation and runs only after Windows UAC approval.
->
-> MXTools is an independent third-party tool. It is not affiliated with or endorsed by Electronic Arts, Respawn Entertainment, KRAFTON, PUBG Studios, Razer or Valve. All trademarks belong to their respective owners.
+```text
+免费的 Apex / PUBG 游戏配置工具箱：启动项、画面、键位一键调好，在线预设一键套用。无广告、无付费、不收集遥测。
+```
+
+描述（中文）：
+
+```text
+萌新工具箱把游戏里藏得很深的配置，整理成一眼看懂的开关。完全免费，没有广告、没有付费功能，也不收集遥测数据。
+
+【Apex 英雄】
+• 启动项：FOV、帧率上限、窗口模式、跳过开场动画，勾选即可生成，Steam / EA 账户分别保存
+• 画面配置：直接读写 videoconfig，修改前后对照，写入前自动备份
+• 游戏设置与键位：按游戏菜单分类，支持搜索，键位直接录制键鼠输入
+• 快速预设：竞技画面、常用设置一键套用，可随时撤销
+• 在线预设：浏览别人分享的配置，逐项确认后导入；登录后可发布自己的配置
+• 语音包：中文语音配其它语言文字，一键下载并生效
+
+【PUBG：绝地求生】
+• 管理启动项和常用配置
+
+【Windows 工具】
+• 微软商店 / 网络修复、Edge 登录修复、远程桌面、文件夹共享、输入法、端口转发、雷蛇鼠标回报率
+
+【安全说明】
+• 只修改本地配置文件和启动选项，不读写游戏内存、不注入代码、不提供任何作弊功能
+• 网络修复、远程桌面、文件夹共享、端口转发等会修改 Windows 设置，每次都需要你确认，并经 Windows UAC 授权
+
+本应用为独立第三方工具，与 Electronic Arts、Respawn Entertainment、KRAFTON、PUBG Studios、Razer、Valve 均无关联，也未获其认可。所有商标归各自权利人所有。
+```
+
+“此版本中的新增功能”（每次提交更新时替换，取 `docs/releases/{version}.md` 的“本次更新”，同类标签连续）：
+
+```text
+【上新】在线预设：浏览、搜索别人分享的 Apex 配置，逐项确认后一键导入
+【上新】登录 0w0 账号即可发布自己的配置，本机参数自动去掉
+【优化】快速预设会提前提示只读锁定，启动项可逐项同步到其他账户
+【优化】移除 Apex Q，安装包更小
+【修复】切换启动账户时不再悄悄丢掉未保存的启动项修改
+【修复】微软商店修复可识别本地代理导致的断网，新增 Edge 登录修复
+```
+
+Description (English):
+
+```text
+MXTools turns the game settings buried in config files into clear switches. Completely free: no ads, no paid features, no telemetry.
+
+[Apex Legends]
+• Launch options: FOV, FPS cap, window mode, skip intro. Tick to build them, saved separately for Steam and EA
+• Video config: edit videoconfig directly with a before/after diff and automatic backups
+• Game settings and key bindings: grouped like the in-game menu, searchable, bindings recorded from your keyboard and mouse
+• Quick presets: apply competitive video and common settings in one click, undo any time
+• Online presets: browse shared configs and import them item by item; sign in to publish your own
+• Voice packs: pair Chinese voice with another text language, downloaded and applied in one click
+
+[PUBG: BATTLEGROUNDS]
+• Manage launch options and common settings
+
+[Windows tools]
+• Microsoft Store / network repair, Edge sign-in repair, Remote Desktop, folder sharing, input method, port forwarding, Razer mouse polling rate
+
+[Safety]
+• Only edits local configuration files and launch options. Never reads or writes game memory, injects code or provides cheats
+• Network repair, Remote Desktop, folder sharing and port forwarding change Windows settings; each action asks for confirmation and runs only after Windows UAC approval
+
+MXTools is an independent third-party tool, not affiliated with or endorsed by Electronic Arts, Respawn Entertainment, KRAFTON, PUBG Studios, Razer or Valve. All trademarks belong to their respective owners.
+```
 
 截图使用应用真实界面（1366×768 以上），不要使用游戏官方美术素材。
 
 ### 商店图片素材
 
 由 `scripts/make-store-art.py` 生成到 `artifacts/marketing/covers/<版本>/`，需要 Python 和 Pillow。
-只使用应用图标和实机截图，不含游戏官方美术；改动界面后重新生成即可：
+背景用应用内自带的 Apex 训练场实机画面（轻度模糊、压暗），前景是应用图标和真实界面截图，不含游戏官方宣传美术；改动界面后重新生成即可：
 
 ```bash
 python scripts/make-store-art.py --version 0.1.3
@@ -126,9 +164,12 @@ python scripts/make-store-art.py --version 0.1.3
 ## 4. 商店版行为差异
 
 - 商店版带有包标识，关于页显示“微软商店版”。
-- 内置在线更新关闭，由商店负责更新。
+- 不会自己下载安装更新，由商店负责更新。软件仍会读取官网发布清单，发现新版本时照常弹窗提示，
+  按钮改为“前往微软商店更新”，打开商店页面。
+- 商店更新要先过审核，通常比官网晚几小时到几天。软件会询问商店是否已经提供这个更新：
+  已提供就提示直接去商店更新；还没有就提示“正在微软商店审核中”；查询失败时提示可能仍在审核中。
 - 开机自启（Run 键）不可用，设置页和雷蛇回报率页隐藏该开关。以后如需支持，要在清单里添加 `StartupTask`。
-- 设置页隐藏“应用更新”区（含 GitHub 发布页链接）。
+- 设置页“应用更新”区保留检查更新，但安装按钮换成“前往微软商店更新”。
 - MSIX 不包含 WebView2 运行时。Win11 已自带；Win10 极少数精简系统需要另装 WebView2。
 
 ## 5. 本地旁加载测试（可选）

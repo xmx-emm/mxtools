@@ -6,6 +6,13 @@ signatures, updater manifests, or other auxiliary assets. Upload each asset in
 its own sequential command; do not pass the complete asset list to one
 concurrent upload command, because GitHub may display assets in creation order.
 
+Release notes are a product rule too. Each `docs/releases/{version}.md` starts
+with a `## 本次更新` list of short `- 【tag】text` lines that feeds the in-app
+update card and the website download card. Lines with the same tag must be
+consecutive, grouped in the order 【上新】/【新增】/【适配】 → 【优化】 →
+【修复】/【安全】; never interleave tags. Renderers also group by tag, but the
+source document must already be grouped.
+
 For architecture, cross-module, build/package, handoff, or explicitly requested
 context work, read `PROJECT_CONTEXT.md` before source. For a self-contained
 local, read-only, or documentation-only task, read only the relevant files and

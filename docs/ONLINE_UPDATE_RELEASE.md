@@ -11,7 +11,14 @@ Windows Authenticode，不能据此宣称已获得受信任发布者证书。
 1. 同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、
    `src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 的版本；编写 `docs/releases/<版本>.md`。
 2. 提交并推送 GitHub `master`。
-3. 在 Actions 手动运行 **Publish signed Windows release**。
+3. 触发 **Publish signed Windows release**，二选一：
+   - 打标签：`git tag v<版本>` 后 `git push github v<版本>`。标签必须等于
+     `tauri.conf.json` 的版本，且指向已在 `master` 上的提交，否则工作流在构建前失败。
+   - 在 Actions 手动运行（选 `master`），需要额外发布离线 WebView2 包时勾选 `include_store`。
+
+发布成功后，同一次运行还会打包微软商店 MSIX，作为运行产物 `microsoft-store-msix`
+提供下载，不上传到 Release；它失败不影响已完成的发布。提交到商店见
+`docs/MICROSOFT_STORE_MSIX.md`。
 
 工作流只构建已提交的源码，固定检出 `windows_tool` 依赖版本。它执行代码检查、
 单元测试、两种 Windows 产物构建和体积门禁，再在临时 Windows runner 上安装

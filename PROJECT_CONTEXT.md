@@ -480,6 +480,25 @@ noncommercial mirrors and public modified versions are allowed.
   `clear_config_readonly`. After a scan the window lists issues first, folds
   healthy checks (`isApexLaunchRepairResultHealthy`) behind a "{count} checks
   passed" toggle, and preselects recommended batch actions automatically.
+  The window leads with a progress-ring hero that owns the primary action
+  (start / cancel / rescan / repair selected) above a thin progress track and a
+  three-column check table (title, detail, status). Cancel waits for the
+  in-flight check to return because the native lock rejects overlapping
+  diagnoses; a cancelled refresh keeps the previous report.
+  Layout contract: `tests/src/pages/game/apex-launch-repair-layout.test.ts`.
+  Power repairs (`APEX_LAUNCH_REPAIR_POWER_ACTION_IDS` in
+  `src/utils/apex-launch-repair-actions.ts`: closing Apex/launchers, Apex PSO and
+  assets caches, DirectX/NVIDIA shader caches, DISM → SFC) are maintenance, not
+  faults: they are reachable only from a separate "强力修复" hero button that
+  opens its own dialog and selection, are never preselected, and an `info`
+  check whose batch actions are all power repairs folds into the healthy group.
+  A running Apex reports `processes` as `info`. The `launch_options` check reads
+  the account launch options; a `+miles_language <lang>` voice pack whose
+  `general_<lang>.mstr`/`_patch_1.mstr` is missing, or whose patch is more than
+  12 h older than `general_english_patch_1.mstr`, is an `error` because a stale
+  voice pack stops Apex from starting after a game update (diagnosis only; no
+  automatic launch-option rewrite). The Apex toolbar repair icon beats like a
+  heart and stops under `prefers-reduced-motion`.
   Focused native coverage: `tests/rust/src-tauri/game/apex_launch_repair_anti_cheat.rs`.
 - The Apex game-setting catalog mirrors the in-game Gameplay, HUD,
   Accessibility, and Privacy groups alongside the aiming, binding, controller,
@@ -585,6 +604,9 @@ noncommercial mirrors and public modified versions are allowed.
   Signed releases also publish `updates/latest.json` on Gitee after verifying the
   installer/portable files and their separate `.sig` attachments. Old-release
   backfills never downgrade that feed; installer-only 0.0.8 manifests remain supported.
+  `scripts/updater-manifest.mjs` fills manifest `notes` from the `## 本次更新`
+  `- 【tag】text` lines of `docs/releases/{version}.md` (`MXTOOLS_UPDATE_NOTES`
+  overrides); `app_update.rs` also returns the release date.
 - Online updates are implemented in `src-tauri/src/app_update.rs` and
   `src/stores/app_update.ts`: Gitee checks precede GitHub; failed Gitee downloads
   retry GitHub only for the exact confirmed version and signature. The public
@@ -621,17 +643,43 @@ noncommercial mirrors and public modified versions are allowed.
   belong in that allowlist.
   `app_info::is_packaged_app()` (package identity) reports distribution `store`,
   turns the updater to Store availability and disables Run-key autostart.
+  Store builds still read the signed manifest to announce a release but never
+  download it: `check_app_update` skips `PENDING` and asks
+  `StoreContext::GetAppAndOptionalStorePackageUpdatesAsync` (15 s timeout) for
+  `storeReady` (false = still in Store certification, null = unknown). The
+  dialog and settings section then open the Store page
+  (`MICROSOFT_STORE_MXTOOLS_URL`, productid 9NDHMB34JM9X) and explain that
+  Store review can delay the release.
   The frontend reads it through `isStoreBuild()` / `useIsStoreBuild()` in
   `src/utils/app_info.ts` (cached, `null` until known). The Store build hides
-  the autostart switches (settings and Razer page) and the app-update section;
+  the autostart switches (settings and Razer page) and the GitHub install path;
   every other feature, including sponsor QR, EAC driver removal, and automatic
   voice-pack downloads, matches the desktop build. Store listing copy, IARC notes, and
-  WACK checks live in `docs/MICROSOFT_STORE_MSIX.md`.
+  WACK checks live in `docs/MICROSOFT_STORE_MSIX.md` (plain text, no Markdown).
+  `scripts/make-store-art.py` renders poster/hero/boxart plus seven captioned
+  1920×1080 Store screenshots (one plain headline over a large real capture);
+  backdrop is the in-app Apex firing-range capture (`fov_120.jpg`), lightly blurred.
+- `components/common/AppReleaseCard.vue` is the shared update card (version,
+  date, tagged notes from `utils/release_notes.ts`, grouped 上新→优化→修复)
+  used by `AppUpdateDialog.vue` and the settings update section. Its hero has
+  rolling digits, tilted comet orbits and sparkle stars with pointer parallax;
+  nothing radiates from the centre, and reduced motion disables it.
+  `components/common/AppUpdateProgress.vue` shows download → signature check →
+  install steps from the store phase. `app_update.rs` reports downloaded ==
+  total when the plugin finishes downloading and emits `app-update-verifying`
+  to the main window; the store switches to `verifying` (back to `downloading`
+  if a mirror fallback restarts). The settings install button starts the update
+  directly (no confirmation dialog); the update dialog stays open and
+  persistent while busy.
   The Windows
   before-exit hook restores background hardware state and retains Tauri cleanup.
-  `Publish signed Windows release` builds, verifies tamper rejection, upgrades
+  `Publish signed Windows release` runs on a pushed `vX.Y.Z` tag (which must
+  equal the app version and be an ancestor of `origin/master`) or a manual
+  master dispatch. It builds, verifies tamper rejection, upgrades
   an actual 0.0.8 installation on a disposable Windows runner, then publishes
-  and explicitly calls Gitee mirroring. See `docs/ONLINE_UPDATE_RELEASE.md`.
+  and explicitly calls Gitee mirroring. After publishing it packs the Store
+  MSIX (`continue-on-error`) as the `microsoft-store-msix` run artifact; the
+  MSIX is never attached to the GitHub Release. See `docs/ONLINE_UPDATE_RELEASE.md`.
   `scripts/test-portable-update.ps1` builds signed isolated NSIS fixtures and
   checks parent identity, exit ordering, original-path replacement, restart and
   subsequent launch. It is also a release gate; it does not claim real app UI coverage.
@@ -861,6 +909,13 @@ noncommercial mirrors and public modified versions are allowed.
   bytes, missing-file state, read-only attributes, SHA-256 checksums,
   versioned metadata, and 30 entries per stream. Launch history is isolated
   per Steam/EA account; video and game-setting history is machine-wide.
+  Users can save a `manual` snapshot of the selected scopes
+  (`create_apex_config_snapshot`) and name any entry
+  (`rename_apex_config_history`; optional `alias`, whitespace-collapsed, max
+  40 chars, blank clears). Manual and named entries skip the 30-per-stream
+  rotation and have a separate cap of 50; clearing a name returns an
+  automatic entry to rotation. `alias` is `serde(default)`, so schema 1
+  files without it still load.
   Existing `.mxtools.bak` game-setting files are fingerprinted and imported
   once without being removed; a migration marker is written before internal
   backups can be mistaken for later legacy imports.
