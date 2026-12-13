@@ -5,7 +5,8 @@ export const bundleBudgetsKiB = {
   javascriptChunk: { raw: 185, gzip: 68 },
   cssAsset: { raw: 270, gzip: 40 },
   allJavaScript: { raw: 1875, gzip: 635 },
-  allCss: { raw: 665, gzip: 116 },
+  // Rebaselined for 0.1.4 (online presets, update card, repair layout): 660.7 / 118.1 KiB measured.
+  allCss: { raw: 690, gzip: 124 },
 };
 
 // Keep this deliberately broad: locale modules may be renamed while i18n is

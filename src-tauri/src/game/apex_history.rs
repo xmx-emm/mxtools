@@ -1694,7 +1694,10 @@ fn snapshot_locked(
     game_paths: impl Fn() -> Result<(PathBuf, PathBuf), String>,
 ) -> Result<ApexConfigHistoryEntry, String> {
     let alias = normalize_alias(request.alias.as_deref())?;
-    let pinned = load_entries(dir)?.iter().filter(|entry| is_pinned(entry)).count();
+    let pinned = load_entries(dir)?
+        .iter()
+        .filter(|entry| is_pinned(entry))
+        .count();
     if pinned >= HISTORY_PINNED_LIMIT {
         return Err("apex.history.errors.pinnedLimit".to_string());
     }
@@ -1741,7 +1744,10 @@ fn rename_locked(
     let alias = normalize_alias(request.alias.as_deref())?;
     let mut entry = load_entry_by_id(dir, &request.entry_id)?;
     if alias.is_some() && !is_pinned(&entry) {
-        let pinned = load_entries(dir)?.iter().filter(|item| is_pinned(item)).count();
+        let pinned = load_entries(dir)?
+            .iter()
+            .filter(|item| is_pinned(item))
+            .count();
         if pinned >= HISTORY_PINNED_LIMIT {
             return Err("apex.history.errors.pinnedLimit".to_string());
         }
