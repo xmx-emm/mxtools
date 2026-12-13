@@ -6,7 +6,8 @@ export type ApexHistorySource =
   | 'import'
   | 'reset'
   | 'historyRestore'
-  | 'legacyBackup';
+  | 'legacyBackup'
+  | 'manual';
 
 export interface ApexLauncherRef {
   kind: 'steam' | 'ea';
@@ -21,6 +22,14 @@ export interface ApexConfigHistoryEntry {
   source: ApexHistorySource;
   scopes: ApexConfigScope[];
   launcher: ApexLauncherRef | null;
+  /** User-given name; named and manual entries are kept out of automatic rotation. */
+  alias?: string | null;
+}
+
+export interface ApexHistorySnapshotRequest {
+  launcher: ApexLauncherRef | null;
+  scopes: ApexConfigScope[];
+  alias: string | null;
 }
 
 export interface ApexHistoryRestoreResult {

@@ -128,6 +128,7 @@ export function createApexState() {
     config_history: <ApexConfigHistoryEntry[]>[],
     is_config_history_loading: false,
     is_config_history_restoring: false,
+    is_config_history_saving: false,
     is_resetting_defaults: false,
     reset_pending_scopes: <ApexConfigScope[]>[],
     miles_download_job_id: null as number | null,

@@ -1,12 +1,14 @@
 import {useToast} from 'vue-toastification';
 import {formatIpcError} from '@/ipc/error.ts';
 import {
+  createApexConfigSnapshot,
   listApexConfigHistory,
+  renameApexConfigHistory,
   resetApexToGameDefaults,
   restoreApexConfigHistory,
 } from '@/ipc/commands.ts';
-import type {ApexConfigHistoryEntry} from '@/types/apex_history.ts';
-import {toApexLauncherRef} from '@/utils/game/apex_history.ts';
+import type {ApexConfigHistoryEntry, ApexConfigScope} from '@/types/apex_history.ts';
+import {normalizeApexHistoryAlias, toApexLauncherRef} from '@/utils/game/apex_history.ts';
 import {normalizeVideoConfigMap} from '@/utils/game/apex_store_helpers.ts';
 import type {ApexStoreThis} from './types.ts';
 import {adoptApexGameSettingsReport} from './actions_settings.ts';
@@ -104,6 +106,65 @@ export const apexHistoryActions = {
       return false;
     } finally {
       this.is_config_history_restoring = false;
+    }
+  },
+
+  async create_config_snapshot(
+    this: ApexStoreThis,
+    scopes: ApexConfigScope[],
+    alias: string | null,
+  ): Promise<boolean> {
+    if (this.is_config_history_saving) return false;
+    const account = this.active_apex_account;
+    const wanted = scopes.filter(scope => scope !== 'launch' || account);
+    if (!wanted.length) {
+      useToast().error(scopes.includes('launch') ? 'apex.noLauncherAccount' : 'apex.history.errors.emptySnapshot');
+      return false;
+    }
+    this.is_config_history_saving = true;
+    try {
+      await createApexConfigSnapshot({
+        request: {
+          launcher: account && wanted.includes('launch') ? toApexLauncherRef(account) : null,
+          scopes: wanted,
+          alias: normalizeApexHistoryAlias(alias),
+        },
+      });
+      await this.load_config_history();
+      useToast().success('apex.history.snapshotSuccess');
+      return true;
+    } catch (error) {
+      console.warn('create apex config snapshot failed', error);
+      useToast().error(formatIpcError(error));
+      return false;
+    } finally {
+      this.is_config_history_saving = false;
+    }
+  },
+
+  async rename_config_history(
+    this: ApexStoreThis,
+    entry: ApexConfigHistoryEntry,
+    alias: string | null,
+  ): Promise<boolean> {
+    if (this.is_config_history_saving) return false;
+    this.is_config_history_saving = true;
+    try {
+      const updated = await renameApexConfigHistory({
+        request: {entryId: entry.id, alias: normalizeApexHistoryAlias(alias)},
+      });
+      // A cleared name can let rotation drop older entries, so reload the list.
+      await this.load_config_history();
+      if (!this.config_history.some(item => item.id === updated.id)) {
+        useToast().info('apex.history.renameRotated');
+      }
+      return true;
+    } catch (error) {
+      console.warn('rename apex config history failed', error);
+      useToast().error(formatIpcError(error));
+      return false;
+    } finally {
+      this.is_config_history_saving = false;
     }
   },
 

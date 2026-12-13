@@ -31,6 +31,7 @@ import {
 } from '@/utils/apex-launch-repair-state.ts';
 import {
   formatApexLaunchRepairParams,
+  isApexLaunchRepairPowerAction,
   mergeApexLaunchRepairBatchActions,
 } from '@/utils/apex-launch-repair-actions.ts';
 import {
@@ -71,6 +72,13 @@ const resetDialog = ref(false);
 const resettingConfig = ref(false);
 const externalDialogAction = ref<ExternalActionId | null>(null);
 const showHealthy = ref(false);
+const powerDialog = ref(false);
+// Power repairs keep their own selection so they never ride along with the
+// preselected fixes of the main "repair selected" button.
+const powerSelection = ref<string[]>([]);
+// The native check lock rejects overlapping diagnoses, so cancelling waits for
+// the in-flight check to return before the window accepts a new scan.
+const cancelRequested = ref(false);
 let operationGeneration = 0;
 let initializeGeneration = 0;
 let unlistenAccount: UnlistenFn | null = null;
@@ -90,6 +98,7 @@ const target = computed<ApexLaunchRepairTarget | null>(() => {
 });
 const hasReport = computed(() => checkedAtMs.value !== null);
 const isBusy = computed(() => ['scanning', 'refreshing', 'repairing'].includes(phase.value));
+const isScanning = computed(() => phase.value === 'scanning' || phase.value === 'refreshing');
 const visibleResults = computed(() => (
   phase.value === 'scanning' ? workingResults.value : results.value
 ));
@@ -99,9 +108,21 @@ const issueCount = computed(() => results.value.filter(result => (
 const availableBatchActions = computed<ApexLaunchRepairAction[]>(() => (
   mergeApexLaunchRepairBatchActions(results.value)
 ));
+// Power repairs are maintenance, not fixes, so they are never preselected.
 const recommendedActions = computed(() => availableBatchActions.value
-  .filter(action => action.recommended)
+  .filter(action => action.recommended && !isApexLaunchRepairPowerAction(action.id))
   .map(action => action.id));
+const powerActions = computed(() => availableBatchActions.value
+  .filter(action => isApexLaunchRepairPowerAction(action.id))
+  .map(action => ({
+    ...action,
+    sources: results.value
+      .filter(result => result.actions.some(item => item.mode === 'batch' && item.id === action.id))
+      .map(result => result.id),
+  })));
+const powerNeedsAdmin = computed(() => powerActions.value.some(action => (
+  action.requiresAdmin && powerSelection.value.includes(action.id)
+)));
 const selectedNeedsAdmin = computed(() => availableBatchActions.value.some(action => (
   action.requiresAdmin && selectedActions.value.includes(action.id)
 )));
@@ -129,8 +150,13 @@ const currentCheckNumber = computed(() => {
   );
 });
 const scanProgress = computed(() => {
-  if (phase.value !== 'scanning' && phase.value !== 'refreshing') return 0;
+  if (!isScanning.value) return 0;
   return (completedCheckCount.value / APEX_LAUNCH_REPAIR_CHECK_IDS.length) * 100;
+});
+// Bar and ring stay full once a report exists so the hero reads as finished.
+const heroProgress = computed(() => {
+  if (isScanning.value) return scanProgress.value;
+  return hasReport.value ? 100 : 0;
 });
 const stageTitle = computed(() => {
   if (!target.value) return t('apexLaunchRepair.stage.accountRequiredTitle');
@@ -147,12 +173,13 @@ const stageTitle = computed(() => {
 });
 const stageSubtitle = computed(() => {
   if (!target.value) return t('apexLaunchRepair.stage.accountRequiredSubtitle');
-  if (phase.value === 'scanning' || phase.value === 'refreshing') {
-    return t(`apexLaunchRepair.stage.${phase.value}Subtitle`, {
+  if (isScanning.value) {
+    const step = t(`apexLaunchRepair.stage.${phase.value}Subtitle`, {
       current: currentCheckNumber.value,
       total: APEX_LAUNCH_REPAIR_CHECK_IDS.length,
       check: currentCheckId.value ? checkTitle(currentCheckId.value) : '',
     });
+    return `${step} · ${Math.round(scanProgress.value)}%`;
   }
   if (phase.value === 'repairing') return t('apexLaunchRepair.stage.repairingSubtitle');
   if (phase.value === 'ready') {
@@ -173,10 +200,13 @@ const stageColor = computed(() => {
 const stageIcon = computed(() => {
   if (!target.value) return 'mdi-account-question';
   if (phase.value === 'ready') return issueCount.value > 0
-        ? 'mdi-alert-circle'
-        : 'mdi-check-circle';
+        ? 'mdi-exclamation'
+        : 'mdi-check';
   return phase.value === 'repairing' ? 'mdi-auto-fix' : 'mdi-shield-search';
 });
+const showSelectionHint = computed(() => (
+  phase.value === 'ready' && availableBatchActions.value.length > 0
+));
 type CheckRow =
   | {kind: 'check'; id: string; index: number; healthy: boolean}
   | {kind: 'healthy-toggle'; count: number};
@@ -253,13 +283,24 @@ function checkDetail(checkId: string): string {
   const result = resultFor(checkId);
   if (!result) return checkDescription(checkId);
   const key = `apexLaunchRepair.checks.${checkId}.details.${result.detailCode}`;
-  return te(key)
-    ? t(key, formatApexLaunchRepairParams(result.params, locale.value))
-    : checkDescription(checkId);
+  if (!te(key)) return checkDescription(checkId);
+  const params = formatApexLaunchRepairParams(result.params, locale.value);
+  // Show the voice-pack language by its localized name, e.g. japanese -> 日语.
+  const languageKey = `apexLaunchOptions.milesLanguage.${String(params.language ?? '')}`;
+  if (params.language && te(languageKey)) params.language = t(languageKey);
+  return t(key, params);
 }
 
 function batchActions(result: ApexLaunchRepairCheckResult | undefined) {
-  return result?.actions.filter(action => action.mode === 'batch') ?? [];
+  return result?.actions.filter(action => (
+    action.mode === 'batch' && !isApexLaunchRepairPowerAction(action.id)
+  )) ?? [];
+}
+
+function powerSource(checkIds: string[]): string {
+  return checkIds
+    .map(id => t('apexLaunchRepair.powerSource', {check: checkTitle(id), detail: checkDetail(id)}))
+    .join('\n');
 }
 
 function directActions(result: ApexLaunchRepairCheckResult | undefined) {
@@ -277,12 +318,20 @@ function toggleAction(actionId: string, selected: boolean | null) {
   selectedActions.value = [...next];
 }
 
+function togglePowerAction(actionId: string, selected: boolean | null) {
+  const next = new Set(powerSelection.value);
+  if (selected) next.add(actionId);
+  else next.delete(actionId);
+  powerSelection.value = [...next];
+}
+
 function selectRecommended() {
   selectedActions.value = [...recommendedActions.value];
 }
 
 function clearReport() {
   operationGeneration += 1;
+  cancelRequested.value = false;
   phase.value = 'idle';
   results.value = [];
   workingResults.value = [];
@@ -292,12 +341,38 @@ function clearReport() {
   currentCheckId.value = null;
   completedCheckCount.value = 0;
   showHealthy.value = false;
+  powerDialog.value = false;
+  powerSelection.value = [];
+}
+
+function cancelScan() {
+  if (isScanning.value) cancelRequested.value = true;
+}
+
+/** Ends a cancelled scan; a refresh keeps the previous report untouched. */
+function finishCancelledScan(hadReport: boolean) {
+  cancelRequested.value = false;
+  currentCheckId.value = null;
+  workingResults.value = [];
+  completedCheckCount.value = 0;
+  if (hadReport) {
+    phase.value = 'ready';
+    selectRecommended();
+  } else {
+    clearReport();
+  }
 }
 
 function browserPreviewResults(): ApexLaunchRepairCheckResult[] {
   return [
     {id: 'installation', status: 'pass', detailCode: 'found', params: {launcher: 'Steam', path: 'C:\\Games\\Apex Legends'}, actions: []},
-    {id: 'processes', status: 'pass', detailCode: 'available', params: {}, actions: []},
+    {
+      id: 'processes',
+      status: 'info',
+      detailCode: 'apexRunning',
+      params: {processes: 'r5apex_dx12.exe'},
+      actions: [{id: 'close_apex', mode: 'batch', requiresAdmin: false, restartRequired: false, recommended: false}],
+    },
     {id: 'game_files', status: 'pass', detailCode: 'present', params: {}, actions: []},
     {
       id: 'anti_cheat',
@@ -317,19 +392,20 @@ function browserPreviewResults(): ApexLaunchRepairCheckResult[] {
         {id: 'reset_apex_config', mode: 'confirm', requiresAdmin: false, restartRequired: false, recommended: false},
       ],
     },
+    {id: 'launch_options', status: 'error', detailCode: 'voicePackOutdated', params: {language: 'japanese'}, actions: []},
     {
       id: 'apex_cache',
-      status: 'warning',
+      status: 'info',
       detailCode: 'available',
       params: {psoBytes: 18432000, assetsBytes: 67108864},
       actions: [
-        {id: 'clear_apex_pso_cache', mode: 'batch', requiresAdmin: false, restartRequired: false, recommended: true},
-        {id: 'clear_apex_assets_cache', mode: 'batch', requiresAdmin: false, restartRequired: false, recommended: true},
+        {id: 'clear_apex_pso_cache', mode: 'batch', requiresAdmin: false, restartRequired: false, recommended: false},
+        {id: 'clear_apex_assets_cache', mode: 'batch', requiresAdmin: false, restartRequired: false, recommended: false},
       ],
     },
     {
       id: 'shader_cache',
-      status: 'warning',
+      status: 'info',
       detailCode: 'available',
       params: {directxBytes: 125829120, nvidiaBytes: 268435456},
       actions: [
@@ -351,7 +427,9 @@ function browserPreviewResults(): ApexLaunchRepairCheckResult[] {
 async function runBrowserPreviewScan() {
   const generation = ++operationGeneration;
   const previews = browserPreviewResults();
-  phase.value = hasReport.value ? 'refreshing' : 'scanning';
+  const hadReport = hasReport.value;
+  cancelRequested.value = false;
+  phase.value = hadReport ? 'refreshing' : 'scanning';
   workingResults.value = [];
   currentCheckId.value = null;
   completedCheckCount.value = 0;
@@ -361,6 +439,10 @@ async function runBrowserPreviewScan() {
     currentCheckId.value = preview.id;
     await new Promise(resolve => window.setTimeout(resolve, 160));
     if (generation !== operationGeneration) return;
+    if (cancelRequested.value) {
+      finishCancelledScan(hadReport);
+      return;
+    }
     workingResults.value = [...workingResults.value, preview];
     completedCheckCount.value = workingResults.value.length;
   }
@@ -403,6 +485,7 @@ async function scan() {
   if (!selectedTarget || isBusy.value) return;
   const generation = ++operationGeneration;
   const hadReport = hasReport.value;
+  cancelRequested.value = false;
   phase.value = apexLaunchRepairLoadPhase(hadReport);
   workingResults.value = [];
   currentCheckId.value = null;
@@ -418,6 +501,10 @@ async function scan() {
         checkId,
       });
       if (generation !== operationGeneration || accountKey.value !== selectedAccountKey) return;
+      if (cancelRequested.value) {
+        finishCancelledScan(hadReport);
+        return;
+      }
       workingResults.value.push(result);
       completedCheckCount.value = workingResults.value.length;
     }
@@ -427,6 +514,10 @@ async function scan() {
     selectRecommended();
   } catch (error) {
     if (generation !== operationGeneration) return;
+    if (cancelRequested.value) {
+      finishCancelledScan(hadReport);
+      return;
+    }
     if (!hadReport && workingResults.value.length > 0) {
       results.value = [...workingResults.value];
       checkedAtMs.value = Date.now();
@@ -440,11 +531,19 @@ async function scan() {
   }
 }
 
-async function repairSelected() {
+function repairSelected() {
+  return runRepair([...selectedActions.value]);
+}
+
+function repairPower() {
+  return runRepair([...powerSelection.value]);
+}
+
+/** Runs one repair batch, then closes the power dialog and rechecks. */
+async function runRepair(actions: string[]) {
   const selectedTarget = target.value;
-  if (!selectedTarget || isBusy.value || selectedActions.value.length === 0) return;
+  if (!selectedTarget || isBusy.value || actions.length === 0) return;
   if (!isTauriRuntime) {
-    const actions = [...selectedActions.value];
     phase.value = 'repairing';
     await new Promise(resolve => window.setTimeout(resolve, 500));
     actionResults.value = actions.map(action => ({
@@ -455,6 +554,8 @@ async function repairSelected() {
       changedItems: ['browser-preview'],
     }));
     selectedActions.value = [];
+    powerSelection.value = [];
+    powerDialog.value = false;
     phase.value = 'ready';
     return;
   }
@@ -464,11 +565,13 @@ async function repairSelected() {
   try {
     const repairResults = await repairApexLaunchIssues({
       target: selectedTarget,
-      actions: [...selectedActions.value],
+      actions,
     });
     if (generation !== operationGeneration) return;
     actionResults.value = repairResults;
     selectedActions.value = [];
+    powerSelection.value = [];
+    powerDialog.value = false;
     const failed = repairResults.filter(result => !result.success).length;
     if (failed > 0) {
       toast.warning(t('apexLaunchRepair.repairPartialFailed', {count: failed}));
@@ -585,248 +688,113 @@ onBeforeUnmount(() => {
     />
 
     <div class="apex-launch-repair-window__body">
-      <section class="apex-launch-repair-workbench">
-        <header class="apex-launch-repair-header">
-          <div class="apex-launch-repair-account">
-            <div class="apex-launch-repair-account__copy">
-              <span>{{ t('apexLaunchRepair.accountLabel') }}</span>
-              <strong>{{ activeAccount?.user.name ?? t('apexLaunchRepair.noAccount') }}</strong>
-            </div>
-            <div
-              v-if="ready"
-              class="apex-launch-repair-account__selector"
-              :inert="isBusy || resettingConfig"
-            >
-              <ApexLauncherUser @update_user="onAccountChanged" />
-            </div>
-            <v-progress-circular v-else indeterminate color="primary" :size="24" :width="2" />
-          </div>
-
-          <v-alert
-            v-if="accountLoadError"
-            type="error"
-            variant="tonal"
-            density="compact"
-            class="apex-launch-repair-account-alert"
-          >
-            {{ accountLoadError }}
-            <template #append>
-              <v-btn
-                class="apex-launch-repair-inline-action"
-                variant="text"
-                prepend-icon="mdi-refresh"
-                @click="initialize(requestedRouteAccount)"
-              >
-                {{ t('common.retry') }}
-              </v-btn>
-            </template>
-          </v-alert>
-
-          <section class="apex-launch-repair-summary">
-            <div class="apex-launch-repair-summary__status-icon">
-              <v-progress-circular
-                v-if="isBusy"
-                indeterminate
-                :color="stageColor"
-                :size="24"
-                :width="2"
-              />
-              <v-icon v-else :icon="stageIcon" :color="stageColor" size="22" />
-            </div>
-            <div class="apex-launch-repair-summary__copy">
-              <div class="apex-launch-repair-summary__title">
-                <h1>{{ stageTitle }}</h1>
-              </div>
-              <p>{{ stageSubtitle }}</p>
-            </div>
-            <div
-              v-if="selectedNeedsAdmin || selectedNeedsRestart"
-              class="apex-launch-repair-summary__badges"
-            >
-              <v-chip v-if="selectedNeedsAdmin" size="x-small" color="warning" variant="tonal">
-                {{ t('apexLaunchRepair.badges.admin') }}
-              </v-chip>
-              <v-chip v-if="selectedNeedsRestart" size="x-small" color="info" variant="tonal">
-                {{ t('apexLaunchRepair.badges.restart') }}
-              </v-chip>
-            </div>
-          </section>
-
-          <v-progress-linear
-            v-if="phase === 'scanning' || phase === 'refreshing'"
-            class="apex-launch-repair-progress"
-            :model-value="scanProgress"
-            color="primary"
-            height="3"
-          />
-
-        </header>
-
-        <main class="apex-launch-repair-checks" aria-live="polite">
-          <v-alert
-            v-if="actionResults.length"
-            :type="failedActionCount ? 'warning' : 'success'"
-            variant="tonal"
-            density="compact"
-            class="apex-launch-repair-result-summary"
-          >
-            {{ t('apexLaunchRepair.actionSummary', {
-              success: successfulActionCount,
-              failed: failedActionCount,
-            }) }}
-            <span v-if="restartRequired"> · {{ t('apexLaunchRepair.restartNotice') }}</span>
-            <div class="apex-launch-repair-result-items">
-              <span
-                v-for="result in actionResults"
-                :key="result.action"
-                class="apex-launch-repair-result-item"
-                :title="actionResultDetail(result)"
-              >
-                <v-icon
-                  :icon="result.success ? 'mdi-check-circle' : 'mdi-alert-circle'"
-                  :color="result.success ? 'success' : 'warning'"
-                  size="15"
-                />
-                {{ actionLabel(result.action) }}
-                <small v-if="result.restartRequired">
-                  {{ t('apexLaunchRepair.badges.restart') }}
-                </small>
-              </span>
-            </div>
-          </v-alert>
-
-        <template v-for="row in checkRows" :key="row.kind === 'check' ? row.id : 'healthy-toggle'">
-        <button
-          v-if="row.kind === 'healthy-toggle'"
-          type="button"
-          class="apex-launch-repair-healthy-toggle"
-          :aria-expanded="showHealthy"
-          @click="showHealthy = !showHealthy"
+      <header class="apex-launch-repair-account">
+        <v-icon icon="mdi-account-outline" size="18" class="apex-launch-repair-account__icon" />
+        <span class="apex-launch-repair-account__label">{{ t('apexLaunchRepair.accountLabel') }}</span>
+        <div
+          v-if="ready"
+          class="apex-launch-repair-account__selector"
+          :inert="isBusy || resettingConfig"
         >
-          <v-icon icon="mdi-check-circle" color="success" size="16" />
-          <span>{{ t('apexLaunchRepair.healthyGroup', {count: row.count}) }}</span>
-          <v-icon :icon="showHealthy ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="18" />
-        </button>
-        <article
-          v-else
-          class="apex-launch-repair-check"
-          :class="{
-            'apex-launch-repair-check--active': currentCheckId === row.id,
-            'apex-launch-repair-check--healthy': row.healthy,
-          }"
-        >
-          <div class="apex-launch-repair-check__index">{{ row.index + 1 }}</div>
-          <div class="apex-launch-repair-check__content">
-            <div class="apex-launch-repair-check__heading">
-              <h2>{{ checkTitle(row.id) }}</h2>
-              <p v-if="!resultFor(row.id)">{{ checkDescription(row.id) }}</p>
-            </div>
-            <div v-if="resultFor(row.id)" class="apex-launch-repair-check__detail">
-              {{ checkDetail(row.id) }}
-            </div>
-          </div>
-          <div
-            class="apex-launch-repair-check__status"
-            :class="`apex-launch-repair-check__status--${statusFor(row.id)}`"
-          >
-            <v-progress-circular
-              v-if="statusFor(row.id) === 'checking'"
-              indeterminate
-              color="primary"
-              :size="14"
-              :width="2"
-            />
-            <v-icon
-              v-else
-              :icon="statusIcons[statusFor(row.id) as Exclude<UiStatus, 'checking'>]"
-              :color="statusColor(statusFor(row.id))"
-              size="16"
-            />
-            <span>{{ t(`apexLaunchRepair.status.${statusFor(row.id)}`) }}</span>
-          </div>
-          <div
-            v-if="batchActions(resultFor(row.id)).length"
-            class="apex-launch-repair-check__actions"
-          >
-            <label
-              v-for="action in batchActions(resultFor(row.id))"
-              :key="action.id"
-              class="apex-launch-repair-action"
-            >
-              <v-checkbox-btn
-                class="apex-launch-repair-action__checkbox"
-                :model-value="isSelected(action.id)"
-                :disabled="isBusy"
-                color="primary"
-                density="compact"
-                @update:model-value="toggleAction(action.id, $event)"
-              />
-              <span class="apex-launch-repair-action__copy">
-                <strong>{{ actionLabel(action.id) }}</strong>
-                <small>{{ actionImpact(action.id) }}</small>
-              </span>
-              <span class="apex-launch-repair-action__badges">
-                <v-chip v-if="action.requiresAdmin" size="x-small" color="warning" variant="tonal">
-                  {{ t('apexLaunchRepair.badges.admin') }}
-                </v-chip>
-                <v-chip v-if="action.restartRequired" size="x-small" color="info" variant="tonal">
-                  {{ t('apexLaunchRepair.badges.restart') }}
-                </v-chip>
-              </span>
-            </label>
-          </div>
-
-          <div
-            v-if="directActions(resultFor(row.id)).length"
-            class="apex-launch-repair-check__direct-actions"
-          >
-            <v-btn
-              v-for="action in directActions(resultFor(row.id))"
-              :key="action.id"
-              class="apex-launch-repair-command"
-              variant="tonal"
-              :prepend-icon="action.mode === 'external' ? 'mdi-open-in-new' : 'mdi-history'"
-              :disabled="isBusy"
-              @click="showExternalAction(action.id)"
-            >
-              {{ actionLabel(action.id) }}
-            </v-btn>
-          </div>
-        </article>
-        </template>
-        </main>
-
-        <footer class="apex-launch-repair-footer">
-        <div class="apex-launch-repair-footer__hint">
-          <v-icon icon="mdi-information-outline" size="17" />
-          <span>{{ t('apexLaunchRepair.selectionHint') }}</span>
+          <ApexLauncherUser @update_user="onAccountChanged" />
         </div>
-        <div class="apex-launch-repair-footer__actions">
+        <v-progress-circular v-else indeterminate color="primary" :size="20" :width="2" />
+      </header>
+
+      <v-alert
+        v-if="accountLoadError"
+        type="error"
+        variant="tonal"
+        density="compact"
+        class="apex-launch-repair-banner"
+      >
+        {{ accountLoadError }}
+        <template #append>
           <v-btn
-            v-if="hasReport"
-            class="apex-launch-repair-command"
-            variant="tonal"
+            class="apex-launch-repair-inline-action"
+            variant="text"
             prepend-icon="mdi-refresh"
-            :disabled="isBusy || !target"
-            @click="scan"
+            @click="initialize(requestedRouteAccount)"
           >
-            {{ t('apexLaunchRepair.rescan') }}
+            {{ t('common.retry') }}
           </v-btn>
-          <v-btn
-            v-if="hasReport && availableBatchActions.length"
-            class="apex-launch-repair-command"
-            color="primary"
-            variant="flat"
-            prepend-icon="mdi-auto-fix"
-            :disabled="isBusy || selectedActions.length === 0"
-            :loading="phase === 'repairing'"
-            @click="repairSelected"
+        </template>
+      </v-alert>
+
+      <section class="apex-launch-repair-hero" :class="`apex-launch-repair-hero--${stageColor}`">
+        <div class="apex-launch-repair-hero__ring">
+          <v-progress-circular
+            :model-value="heroProgress"
+            :indeterminate="phase === 'repairing'"
+            :color="stageColor"
+            bg-color="surface-variant"
+            :size="68"
+            :width="3"
           >
-            {{ t('apexLaunchRepair.repairSelected', {count: selectedActions.length}) }}
-          </v-btn>
+            <span class="apex-launch-repair-hero__badge">
+              <v-icon :icon="stageIcon" size="28" />
+            </span>
+          </v-progress-circular>
+        </div>
+        <div class="apex-launch-repair-hero__copy">
+          <h1>{{ stageTitle }}</h1>
+          <p>{{ stageSubtitle }}</p>
+          <p v-if="showSelectionHint" class="apex-launch-repair-hero__hint">
+            {{ t('apexLaunchRepair.selectionHint') }}
+            <v-chip v-if="selectedNeedsAdmin" size="x-small" color="warning" variant="tonal">
+              {{ t('apexLaunchRepair.badges.admin') }}
+            </v-chip>
+            <v-chip v-if="selectedNeedsRestart" size="x-small" color="info" variant="tonal">
+              {{ t('apexLaunchRepair.badges.restart') }}
+            </v-chip>
+          </p>
+        </div>
+        <div class="apex-launch-repair-hero__actions">
           <v-btn
-            v-else-if="!hasReport"
-            class="apex-launch-repair-command"
+            v-if="isScanning"
+            class="apex-launch-repair-hero-action"
+            variant="tonal"
+            :loading="cancelRequested"
+            @click="cancelScan"
+          >
+            {{ t('common.cancel') }}
+          </v-btn>
+          <template v-else-if="hasReport">
+            <v-btn
+              v-if="powerActions.length"
+              class="apex-launch-repair-hero-action"
+              variant="tonal"
+              prepend-icon="mdi-lightning-bolt"
+              :disabled="isBusy"
+              @click="powerDialog = true"
+            >
+              {{ t('apexLaunchRepair.powerEntry') }}
+            </v-btn>
+            <v-btn
+              class="apex-launch-repair-hero-action"
+              variant="tonal"
+              prepend-icon="mdi-refresh"
+              :disabled="isBusy || !target"
+              @click="scan"
+            >
+              {{ t('apexLaunchRepair.rescan') }}
+            </v-btn>
+            <v-btn
+              v-if="availableBatchActions.length"
+              class="apex-launch-repair-hero-action"
+              color="primary"
+              variant="flat"
+              prepend-icon="mdi-auto-fix"
+              :disabled="isBusy || selectedActions.length === 0"
+              :loading="phase === 'repairing'"
+              @click="repairSelected"
+            >
+              {{ t('apexLaunchRepair.repairSelected', {count: selectedActions.length}) }}
+            </v-btn>
+          </template>
+          <v-btn
+            v-else
+            class="apex-launch-repair-hero-action"
             color="primary"
             variant="flat"
             prepend-icon="mdi-shield-search"
@@ -836,9 +804,216 @@ onBeforeUnmount(() => {
             {{ t('apexLaunchRepair.startCheck') }}
           </v-btn>
         </div>
-        </footer>
       </section>
+
+      <div class="apex-launch-repair-track" aria-hidden="true">
+        <span
+          class="apex-launch-repair-track__fill"
+          :class="`bg-${stageColor}`"
+          :style="{width: `${heroProgress}%`}"
+        />
+      </div>
+
+      <main class="apex-launch-repair-checks" aria-live="polite">
+        <v-alert
+          v-if="actionResults.length"
+          :type="failedActionCount ? 'warning' : 'success'"
+          variant="tonal"
+          density="compact"
+          class="apex-launch-repair-result-summary"
+        >
+          {{ t('apexLaunchRepair.actionSummary', {
+            success: successfulActionCount,
+            failed: failedActionCount,
+          }) }}
+          <span v-if="restartRequired"> · {{ t('apexLaunchRepair.restartNotice') }}</span>
+          <div class="apex-launch-repair-result-items">
+            <span
+              v-for="result in actionResults"
+              :key="result.action"
+              class="apex-launch-repair-result-item"
+              :title="actionResultDetail(result)"
+            >
+              <v-icon
+                :icon="result.success ? 'mdi-check-circle' : 'mdi-alert-circle'"
+                :color="result.success ? 'success' : 'warning'"
+                size="15"
+              />
+              {{ actionLabel(result.action) }}
+              <small v-if="result.restartRequired">
+                {{ t('apexLaunchRepair.badges.restart') }}
+              </small>
+            </span>
+          </div>
+        </v-alert>
+
+        <template v-for="row in checkRows" :key="row.kind === 'check' ? row.id : 'healthy-toggle'">
+          <button
+            v-if="row.kind === 'healthy-toggle'"
+            type="button"
+            class="apex-launch-repair-healthy-toggle"
+            :aria-expanded="showHealthy"
+            @click="showHealthy = !showHealthy"
+          >
+            <span class="apex-launch-repair-healthy-toggle__label">
+              {{ t('apexLaunchRepair.healthyGroup', {count: row.count}) }}
+            </span>
+            <span class="apex-launch-repair-check__status apex-launch-repair-check__status--pass">
+              <v-icon :icon="showHealthy ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="18" />
+            </span>
+          </button>
+          <article
+            v-else
+            class="apex-launch-repair-check"
+            :class="{
+              'apex-launch-repair-check--active': currentCheckId === row.id,
+              'apex-launch-repair-check--healthy': row.healthy,
+            }"
+          >
+            <h2 class="apex-launch-repair-check__title">{{ checkTitle(row.id) }}</h2>
+            <p class="apex-launch-repair-check__detail">{{ checkDetail(row.id) }}</p>
+            <div
+              class="apex-launch-repair-check__status"
+              :class="`apex-launch-repair-check__status--${statusFor(row.id)}`"
+            >
+              <v-progress-circular
+                v-if="statusFor(row.id) === 'checking'"
+                indeterminate
+                color="primary"
+                :size="14"
+                :width="2"
+              />
+              <v-icon
+                v-else
+                :icon="statusIcons[statusFor(row.id) as Exclude<UiStatus, 'checking'>]"
+                :color="statusColor(statusFor(row.id))"
+                size="16"
+              />
+              <span>{{ t(`apexLaunchRepair.status.${statusFor(row.id)}`) }}</span>
+            </div>
+
+            <div
+              v-if="batchActions(resultFor(row.id)).length"
+              class="apex-launch-repair-check__actions"
+            >
+              <label
+                v-for="action in batchActions(resultFor(row.id))"
+                :key="action.id"
+                class="apex-launch-repair-action"
+              >
+                <v-checkbox-btn
+                  class="apex-launch-repair-action__checkbox"
+                  :model-value="isSelected(action.id)"
+                  :disabled="isBusy"
+                  color="primary"
+                  density="compact"
+                  @update:model-value="toggleAction(action.id, $event)"
+                />
+                <span class="apex-launch-repair-action__copy">
+                  <strong>{{ actionLabel(action.id) }}</strong>
+                  <small>{{ actionImpact(action.id) }}</small>
+                </span>
+                <span class="apex-launch-repair-action__badges">
+                  <v-chip v-if="action.requiresAdmin" size="x-small" color="warning" variant="tonal">
+                    {{ t('apexLaunchRepair.badges.admin') }}
+                  </v-chip>
+                  <v-chip v-if="action.restartRequired" size="x-small" color="info" variant="tonal">
+                    {{ t('apexLaunchRepair.badges.restart') }}
+                  </v-chip>
+                </span>
+              </label>
+            </div>
+
+            <div
+              v-if="directActions(resultFor(row.id)).length"
+              class="apex-launch-repair-check__direct-actions"
+            >
+              <v-btn
+                v-for="action in directActions(resultFor(row.id))"
+                :key="action.id"
+                class="apex-launch-repair-command"
+                variant="tonal"
+                :prepend-icon="action.mode === 'external' ? 'mdi-open-in-new' : 'mdi-history'"
+                :disabled="isBusy"
+                @click="showExternalAction(action.id)"
+              >
+                {{ actionLabel(action.id) }}
+              </v-btn>
+            </div>
+          </article>
+        </template>
+
+      </main>
     </div>
+
+    <v-dialog v-model="powerDialog" max-width="640" :persistent="phase === 'repairing'" scrollable>
+      <v-card class="apex-launch-repair-dialog apex-launch-repair-power">
+        <v-card-title class="apex-launch-repair-power__title">
+          <v-icon icon="mdi-lightning-bolt" size="18" color="warning" />
+          {{ t('apexLaunchRepair.powerTitle') }}
+        </v-card-title>
+        <v-card-text>
+          <p class="apex-launch-repair-power__hint">{{ t('apexLaunchRepair.powerHint') }}</p>
+          <div class="apex-launch-repair-check__actions">
+            <label
+              v-for="action in powerActions"
+              :key="action.id"
+              class="apex-launch-repair-action"
+            >
+              <v-checkbox-btn
+                class="apex-launch-repair-action__checkbox"
+                :model-value="powerSelection.includes(action.id)"
+                :disabled="isBusy"
+                color="primary"
+                density="compact"
+                @update:model-value="togglePowerAction(action.id, $event)"
+              />
+              <span class="apex-launch-repair-action__copy">
+                <strong>{{ actionLabel(action.id) }}</strong>
+                <small>{{ actionImpact(action.id) }}</small>
+                <small class="apex-launch-repair-action__source">{{ powerSource(action.sources) }}</small>
+              </span>
+              <span class="apex-launch-repair-action__badges">
+                <v-chip v-if="action.recommended" size="x-small" color="primary" variant="tonal">
+                  {{ t('apexLaunchRepair.badges.suggested') }}
+                </v-chip>
+                <v-chip v-if="action.requiresAdmin" size="x-small" color="warning" variant="tonal">
+                  {{ t('apexLaunchRepair.badges.admin') }}
+                </v-chip>
+                <v-chip v-if="action.restartRequired" size="x-small" color="info" variant="tonal">
+                  {{ t('apexLaunchRepair.badges.restart') }}
+                </v-chip>
+              </span>
+            </label>
+          </div>
+        </v-card-text>
+        <v-card-actions>
+          <v-chip v-if="powerNeedsAdmin" size="x-small" color="warning" variant="tonal" class="ml-2">
+            {{ t('apexLaunchRepair.badges.admin') }}
+          </v-chip>
+          <v-spacer />
+          <v-btn
+            class="apex-launch-repair-command"
+            prepend-icon="mdi-close"
+            :disabled="phase === 'repairing'"
+            @click="powerDialog = false"
+          >
+            {{ t('common.cancel') }}
+          </v-btn>
+          <v-btn
+            class="apex-launch-repair-command"
+            color="primary"
+            variant="flat"
+            prepend-icon="mdi-lightning-bolt"
+            :disabled="isBusy || powerSelection.length === 0"
+            :loading="phase === 'repairing'"
+            @click="repairPower"
+          >
+            {{ t('apexLaunchRepair.powerRun', {count: powerSelection.length}) }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <v-dialog v-model="resetDialog" max-width="560" :persistent="resettingConfig">
       <v-card class="apex-launch-repair-dialog">
@@ -931,6 +1106,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .apex-launch-repair-window {
+  --alr-gutter: 28px;
+  --alr-title-col: 204px;
+  --alr-status-col: 96px;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -945,69 +1123,41 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  box-sizing: border-box;
-}
-
-.apex-launch-repair-workbench {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
   overflow: hidden;
   background: var(--app-layer-raised);
 }
 
-.apex-launch-repair-header {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  margin-right: 6px;
-}
-
+/* Account strip */
 .apex-launch-repair-account {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  min-height: 48px;
-  gap: 10px;
-  padding: 6px 14px;
+  min-height: 44px;
+  gap: 8px;
+  padding: 4px var(--alr-gutter);
   border-bottom: 1px solid var(--app-border);
 }
 
-.apex-launch-repair-account__copy {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.apex-launch-repair-account__copy span {
+.apex-launch-repair-account__icon {
   color: rgba(var(--v-theme-on-surface), 0.5);
-  font-size: 10px;
-  line-height: 1.4;
 }
 
-.apex-launch-repair-account__copy strong {
-  overflow: hidden;
-  color: rgba(var(--v-theme-on-surface), 0.9);
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.apex-launch-repair-account__label {
+  flex: 1 1 auto;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  font-size: 12px;
 }
 
 .apex-launch-repair-account__selector {
-  width: min(280px, 44vw);
-  flex: 0 1 280px;
+  width: min(300px, 46vw);
+  flex: 0 1 300px;
 }
 
-.apex-launch-repair-account-alert {
-  margin: 0 !important;
-  border-radius: 0 !important;
-  border-bottom: 1px solid var(--app-border);
-  font-size: 11px;
+.apex-launch-repair-banner {
+  flex: 0 0 auto;
+  margin: 12px var(--alr-gutter) 0 !important;
+  border-radius: var(--app-radius-sm) !important;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -1020,77 +1170,123 @@ onBeforeUnmount(() => {
   text-transform: none;
 }
 
-.apex-launch-repair-summary {
+/* Hero: progress ring, stage copy and the primary action */
+.apex-launch-repair-hero {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 88px;
+  flex: 0 0 auto;
+  grid-template-columns: 68px minmax(0, 1fr) auto;
   align-items: center;
-  min-height: 54px;
-  gap: 10px;
-  padding: 7px 14px;
-  border-bottom: 1px solid var(--app-border);
+  gap: 18px;
+  padding: 22px var(--alr-gutter) 18px;
 }
 
-.apex-launch-repair-summary__status-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
+.apex-launch-repair-hero__ring {
+  display: grid;
+  place-items: center;
 }
 
-.apex-launch-repair-summary__copy {
-  flex: 1 1 auto;
+.apex-launch-repair-hero__badge {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 50%;
+  color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.14);
+  transition: color var(--app-motion-fast) var(--app-ease-standard),
+    background-color var(--app-motion-fast) var(--app-ease-standard);
+}
+
+.apex-launch-repair-hero--success .apex-launch-repair-hero__badge {
+  color: rgb(var(--v-theme-success));
+  background: rgba(var(--v-theme-success), 0.14);
+}
+
+.apex-launch-repair-hero--warning .apex-launch-repair-hero__badge {
+  color: rgb(var(--v-theme-warning));
+  background: rgba(var(--v-theme-warning), 0.14);
+}
+
+.apex-launch-repair-hero__copy {
   min-width: 0;
 }
 
-.apex-launch-repair-summary__title {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.apex-launch-repair-summary h1,
-.apex-launch-repair-summary p {
+.apex-launch-repair-hero h1,
+.apex-launch-repair-hero p {
   margin: 0;
 }
 
-.apex-launch-repair-summary h1 {
-  color: rgba(var(--v-theme-on-surface), 0.92);
-  font-size: 12px;
-  font-weight: 680;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.apex-launch-repair-summary p {
-  margin-top: 1px;
-  color: rgba(var(--v-theme-on-surface), 0.46);
-  font-size: 10px;
+.apex-launch-repair-hero h1 {
+  color: rgba(var(--v-theme-on-surface), 0.94);
+  font-size: 19px;
+  font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
-.apex-launch-repair-summary__badges {
-  display: flex;
-  align-items: center;
-  justify-self: end;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  width: max-content;
-  max-width: 88px;
-  gap: 5px;
+.apex-launch-repair-hero p {
+  margin-top: 5px;
+  color: rgba(var(--v-theme-on-surface), 0.58);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.apex-launch-repair-progress {
+.apex-launch-repair-hero__hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px !important;
+  color: rgba(var(--v-theme-on-surface), 0.46) !important;
+}
+
+.apex-launch-repair-hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.apex-launch-repair-hero-action.v-btn {
+  min-width: 96px;
+  min-height: var(--app-control-height-action) !important;
+  height: var(--app-control-height-action) !important;
+  padding-inline: 16px !important;
+  border-radius: var(--app-radius-sm) !important;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Thin progress track under the hero */
+.apex-launch-repair-track {
   flex: 0 0 auto;
+  height: 2px;
+  margin: 0 var(--alr-gutter);
+  overflow: hidden;
+  background: var(--app-border-strong);
+}
+
+.apex-launch-repair-track__fill {
+  display: block;
+  height: 100%;
+  transition: width 240ms var(--app-ease-standard);
+}
+
+/* Check table */
+.apex-launch-repair-checks {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 0 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .apex-launch-repair-result-summary {
-  margin: 0 !important;
-  border-radius: 0 !important;
-  border-bottom: 1px solid var(--app-border);
-  font-size: 11px;
+  margin: 4px var(--alr-gutter) 8px !important;
+  border-radius: var(--app-radius-sm) !important;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -1105,7 +1301,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
 }
 
@@ -1113,102 +1309,28 @@ onBeforeUnmount(() => {
   color: rgba(var(--v-theme-on-surface), 0.62);
 }
 
-.apex-launch-repair-checks {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+.apex-launch-repair-check,
+.apex-launch-repair-healthy-toggle {
+  display: grid;
+  grid-template-columns: var(--alr-title-col) minmax(0, 1fr) var(--alr-status-col);
+  align-items: center;
+  column-gap: 20px;
+  min-height: 40px;
+  padding: 6px var(--alr-gutter);
 }
 
 .apex-launch-repair-check {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 88px;
-  min-width: 0;
-  gap: 8px;
-  padding: 5px 14px;
-  border-bottom: 1px solid var(--app-border);
+  align-items: start;
+  padding-block: 10px;
   transition: background-color var(--app-motion-fast) var(--app-ease-standard);
 }
 
-.apex-launch-repair-check:last-child {
-  border-bottom: 0;
+.apex-launch-repair-check .apex-launch-repair-check__status {
+  min-height: 18px;
 }
 
 .apex-launch-repair-check--active {
-  background: rgba(var(--v-theme-primary), 0.045);
-}
-
-.apex-launch-repair-check--healthy {
-  padding-block: 3px;
-  background: var(--app-layer-muted);
-}
-
-.apex-launch-repair-check--healthy h2 {
-  color: rgba(var(--v-theme-on-surface), 0.7);
-  font-weight: 600;
-}
-
-.apex-launch-repair-healthy-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: var(--app-control-height-compact);
-  padding: 4px 14px;
-  border: 0;
-  border-bottom: 1px solid var(--app-border);
-  color: rgba(var(--v-theme-on-surface), 0.72);
-  background: transparent;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-
-.apex-launch-repair-healthy-toggle span {
-  flex: 1 1 auto;
-}
-
-.apex-launch-repair-healthy-toggle:hover {
-  background: var(--app-hover);
-}
-
-.apex-launch-repair-healthy-toggle:focus-visible {
-  outline: 2px solid rgba(var(--v-theme-primary), 0.6);
-  outline-offset: -2px;
-}
-
-.apex-launch-repair-check__index {
-  display: grid;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  color: rgba(var(--v-theme-on-surface), 0.5);
-  border: 1px solid var(--app-border);
-  border-radius: 4px;
-  background: var(--app-layer-muted);
-  font-size: 10px;
-  font-weight: 650;
-}
-
-.apex-launch-repair-check--active .apex-launch-repair-check__index {
-  color: rgb(var(--v-theme-primary));
-  border-color: rgba(var(--v-theme-primary), 0.28);
-  background: rgba(var(--v-theme-primary), 0.08);
-}
-
-.apex-launch-repair-check__content {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.apex-launch-repair-check__heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: 0;
+  background: rgba(var(--v-theme-primary), 0.06);
 }
 
 .apex-launch-repair-check h2,
@@ -1216,62 +1338,48 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 
-.apex-launch-repair-check h2 {
+.apex-launch-repair-check__title {
   min-width: 0;
-  color: rgba(var(--v-theme-on-surface), 0.88);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.apex-launch-repair-check p {
-  color: rgba(var(--v-theme-on-surface), 0.42);
-  font-size: 10px;
-  line-height: 1.35;
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 .apex-launch-repair-check__detail {
-  margin-top: 2px;
-  color: rgba(var(--v-theme-on-surface), 0.62);
-  font-size: 10px;
-  line-height: 1.35;
+  min-width: 0;
+  color: rgba(var(--v-theme-on-surface), 0.58);
+  font-size: 12px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-.apex-launch-repair-check__status {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: center;
-  align-self: start;
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: end;
-  width: 88px;
-  min-width: 88px;
-  gap: 5px;
-  color: rgba(var(--v-theme-on-surface), 0.5);
-  font-size: 11px;
-  line-height: 1.4;
-  margin-top: 7px;
-  white-space: nowrap;
+.apex-launch-repair-check--healthy .apex-launch-repair-check__title {
+  color: rgba(var(--v-theme-on-surface), 0.72);
 }
 
-.apex-launch-repair-check__status > :first-child {
-  justify-self: center;
+.apex-launch-repair-check--healthy .apex-launch-repair-check__detail {
+  color: rgba(var(--v-theme-on-surface), 0.46);
+}
+
+.apex-launch-repair-check__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .apex-launch-repair-check__status--checking {
   color: rgb(var(--v-theme-primary));
 }
 
-.apex-launch-repair-check__status--pass {
-  color: rgb(var(--v-theme-success));
-}
-
+.apex-launch-repair-check__status--pass,
 .apex-launch-repair-check__status--info {
-  color: rgb(var(--v-theme-info));
+  color: rgba(var(--v-theme-on-surface), 0.72);
 }
 
 .apex-launch-repair-check__status--warning {
@@ -1282,26 +1390,88 @@ onBeforeUnmount(() => {
   color: rgb(var(--v-theme-error));
 }
 
+.apex-launch-repair-healthy-toggle {
+  width: 100%;
+  border: 0;
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.apex-launch-repair-healthy-toggle__label {
+  display: flex;
+  grid-column: 1 / 3;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.apex-launch-repair-healthy-toggle__label::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-success));
+}
+
+.apex-launch-repair-healthy-toggle .apex-launch-repair-check__status {
+  grid-column: 3;
+}
+
+.apex-launch-repair-healthy-toggle:focus-visible {
+  outline: 2px solid rgba(var(--v-theme-primary), 0.6);
+  outline-offset: -2px;
+}
+
+/* Power repairs dialog */
+.apex-launch-repair-power__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.apex-launch-repair-power__hint {
+  margin: 0 0 10px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+}
+
+.apex-launch-repair-power .apex-launch-repair-check__actions {
+  margin-top: 0;
+}
+
+.apex-launch-repair-action__source {
+  color: rgba(var(--v-theme-on-surface), 0.42) !important;
+  white-space: pre-line;
+}
+
+/* Repairs nested under a check, aligned with the description column */
 .apex-launch-repair-check__actions {
   display: grid;
   grid-column: 2 / 4;
-  margin-top: 6px;
-  margin-inline: -8px;
-  border-top: 1px solid var(--app-border);
+  margin-top: 8px;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-layer-muted);
 }
 
 .apex-launch-repair-action {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 88px;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
   align-items: center;
-  min-height: 40px;
-  gap: 7px;
-  padding: 4px 8px;
+  min-height: 44px;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
   cursor: pointer;
   transition: background-color var(--app-motion-fast) var(--app-ease-standard);
 }
 
-.apex-launch-repair-action__checkbox {
+.apex-launch-repair-action__checkbox.v-selection-control {
+  flex: 0 0 auto;
   grid-area: auto;
   grid-column: 1;
 }
@@ -1322,20 +1492,19 @@ onBeforeUnmount(() => {
 .apex-launch-repair-action__copy {
   display: flex;
   grid-column: 2;
-  flex: 1 1 auto;
   min-width: 0;
   flex-direction: column;
 }
 
 .apex-launch-repair-action__copy strong {
   font-size: 12px;
-  font-weight: 650;
-  line-height: 1.4;
+  font-weight: 600;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 .apex-launch-repair-action__copy small {
-  color: rgba(var(--v-theme-on-surface), 0.6);
+  color: rgba(var(--v-theme-on-surface), 0.58);
   font-size: 11px;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -1345,11 +1514,8 @@ onBeforeUnmount(() => {
   display: flex;
   grid-column: 3;
   align-items: center;
-  justify-self: end;
   justify-content: flex-end;
   flex-wrap: wrap;
-  width: max-content;
-  max-width: 88px;
   gap: 4px;
 }
 
@@ -1368,49 +1534,6 @@ onBeforeUnmount(() => {
   border-radius: var(--app-radius-sm) !important;
   letter-spacing: 0;
   text-transform: none;
-}
-
-.apex-launch-repair-footer {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  flex: 0 0 auto;
-  min-height: 56px;
-  gap: 12px;
-  margin-right: 6px;
-  padding: 9px 14px;
-  border-top: 1px solid var(--app-border);
-  background: rgba(var(--v-theme-on-surface), 0.02);
-}
-
-.apex-launch-repair-footer__hint {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 7px;
-  color: rgba(var(--v-theme-on-surface), 0.52);
-  font-size: 11px;
-  line-height: 1.45;
-  overflow-x: auto;
-  white-space: nowrap;
-  scrollbar-width: none;
-}
-
-.apex-launch-repair-footer__hint::-webkit-scrollbar {
-  display: none;
-}
-
-.apex-launch-repair-footer__hint .v-icon {
-  flex: 0 0 auto;
-}
-
-.apex-launch-repair-footer__actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  min-width: 0;
-  gap: 6px;
 }
 
 .apex-launch-repair-dialog.v-card {
@@ -1434,80 +1557,29 @@ onBeforeUnmount(() => {
 
 @media (hover: hover) {
   .apex-launch-repair-check:hover,
+  .apex-launch-repair-healthy-toggle:hover,
   .apex-launch-repair-action:hover {
     background: var(--app-hover);
   }
 
   .apex-launch-repair-check--active:hover {
-    background: rgba(var(--v-theme-primary), 0.065);
+    background: rgba(var(--v-theme-primary), 0.08);
   }
 }
 
 @media (max-width: 820px) {
-  .apex-launch-repair-window__body {
-    padding: 0;
+  .apex-launch-repair-window {
+    --alr-gutter: 18px;
+    --alr-title-col: 176px;
   }
 
-  .apex-launch-repair-account,
-  .apex-launch-repair-summary,
-  .apex-launch-repair-check,
-  .apex-launch-repair-footer {
-    padding-inline: 12px;
+  .apex-launch-repair-hero {
+    grid-template-columns: 68px minmax(0, 1fr);
   }
 
-  .apex-launch-repair-footer {
-    grid-template-columns: 1fr;
-    gap: 6px;
-  }
-
-  .apex-launch-repair-footer__actions {
+  .apex-launch-repair-hero__actions {
+    grid-column: 1 / -1;
     justify-content: flex-end;
-  }
-}
-
-@media (max-width: 640px) {
-  .apex-launch-repair-window__body {
-    padding: 0;
-  }
-
-  .apex-launch-repair-account {
-    align-items: flex-start;
-    flex-wrap: wrap;
-  }
-
-  .apex-launch-repair-account__selector {
-    width: 100%;
-    flex-basis: 100%;
-  }
-
-  .apex-launch-repair-summary {
-    grid-template-columns: 24px minmax(0, 1fr);
-  }
-
-  .apex-launch-repair-summary__badges {
-    grid-column: 2;
-    justify-content: flex-start;
-  }
-
-  .apex-launch-repair-action {
-    grid-template-columns: 28px minmax(0, 1fr);
-  }
-
-  .apex-launch-repair-action__badges {
-    grid-column: 2;
-    justify-self: start;
-    justify-content: flex-start;
-    width: auto;
-    max-width: none;
-  }
-
-  .apex-launch-repair-footer__actions {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .apex-launch-repair-footer__actions .v-btn {
-    width: 100%;
   }
 }
 </style>

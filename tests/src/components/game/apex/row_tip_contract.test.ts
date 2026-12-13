@@ -17,7 +17,9 @@ describe('Apex row tip visual contract', () => {
   ])('uses the shared quiet help affordance in %s', (_name, source) => {
     expect(source).toContain('game-page-row-tip-host');
     expect(source).toContain('mx-compact-icon-button game-page-row-tip-button');
-    expect(source).toContain('icon="mdi-information-variant"');
+    // Same "?" glyph as OptionHelpButton on the main config lists.
+    expect(source).toContain('icon="mdi-help-circle-outline"');
+    expect(source).not.toContain('icon="mdi-information-variant"');
     expect(source).not.toContain('icon="mdi-information-outline"');
   });
 

@@ -11,6 +11,7 @@ import type {AppInfo} from '@/types/app.ts';
 import type {PrimaryDisplayInfo} from '@/types/apex_quick_preset.ts';
 import type {
   ApexConfigHistoryEntry,
+  ApexHistorySnapshotRequest,
   ApexConfigMutationRequest,
   ApexConfigMutationResult,
   ApexConfigMutationMeta,
@@ -708,6 +709,18 @@ export function getApexVideoconfigFolderPath(): Promise<string> {
 
 export function listApexConfigHistory(): Promise<ApexConfigHistoryEntry[]> {
   return ipcInvoke<ApexConfigHistoryEntry[]>('list_apex_config_history');
+}
+
+export function createApexConfigSnapshot(args: {
+  request: ApexHistorySnapshotRequest;
+}): Promise<ApexConfigHistoryEntry> {
+  return ipcInvoke<ApexConfigHistoryEntry>('create_apex_config_snapshot', args);
+}
+
+export function renameApexConfigHistory(args: {
+  request: {entryId: string; alias: string | null};
+}): Promise<ApexConfigHistoryEntry> {
+  return ipcInvoke<ApexConfigHistoryEntry>('rename_apex_config_history', args);
 }
 
 export function mutateApexConfig(args: {

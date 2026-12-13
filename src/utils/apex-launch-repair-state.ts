@@ -1,4 +1,5 @@
 import type {ApexLaunchRepairCheckResult} from '@/types/apex_launch_repair.ts';
+import {isApexLaunchRepairPowerAction} from '@/utils/apex-launch-repair-actions.ts';
 
 export type ApexLaunchRepairPhase =
   | 'idle'
@@ -16,6 +17,7 @@ export const APEX_LAUNCH_REPAIR_CHECK_IDS = [
   'anti_cheat',
   'crash_logs',
   'configuration',
+  'launch_options',
   'apex_cache',
   'shader_cache',
   'runtime',
@@ -32,13 +34,16 @@ export function apexLaunchRepairLoadFailurePhase(hasReport: boolean): ApexLaunch
 
 /**
  * A finished check needs no attention when it passed, or only reports
- * information without a repair the user could batch-run. Such checks fold into
- * the collapsed "healthy" group of the repair window.
+ * information whose batch repairs are all power repairs (maintenance that is
+ * not a fault). Such checks fold into the collapsed "healthy" group of the
+ * repair window; their power repairs live in the separate power section.
  */
 export function isApexLaunchRepairResultHealthy(
   result: ApexLaunchRepairCheckResult | undefined,
 ): boolean {
   if (!result) return false;
   return result.status === 'pass'
-    || (result.status === 'info' && !result.actions.some(action => action.mode === 'batch'));
+    || (result.status === 'info' && !result.actions.some(action => (
+      action.mode === 'batch' && !isApexLaunchRepairPowerAction(action.id)
+    )));
 }

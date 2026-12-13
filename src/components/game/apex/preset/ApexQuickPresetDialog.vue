@@ -817,7 +817,7 @@ onBeforeUnmount(() => {
                   class="compact-checkbox"
                 />
                 <v-btn
-                  icon="mdi-information-variant"
+                  icon="mdi-help-circle-outline"
                   density="compact"
                   variant="text"
                   class="mx-compact-icon-button game-page-row-tip-button"
@@ -839,7 +839,7 @@ onBeforeUnmount(() => {
                   class="compact-checkbox"
                 />
                 <v-btn
-                  icon="mdi-information-variant"
+                  icon="mdi-help-circle-outline"
                   density="compact"
                   variant="text"
                   class="mx-compact-icon-button game-page-row-tip-button"
@@ -922,7 +922,7 @@ onBeforeUnmount(() => {
                   class="compact-checkbox"
                 />
                 <v-btn
-                  icon="mdi-information-variant"
+                  icon="mdi-help-circle-outline"
                   density="compact"
                   variant="text"
                   class="mx-compact-icon-button game-page-row-tip-button"
@@ -955,7 +955,7 @@ onBeforeUnmount(() => {
                   class="compact-checkbox"
                 />
                 <v-btn
-                  icon="mdi-information-variant"
+                  icon="mdi-help-circle-outline"
                   density="compact"
                   variant="text"
                   class="mx-compact-icon-button game-page-row-tip-button"
@@ -999,7 +999,7 @@ onBeforeUnmount(() => {
                     @update:model-value="update_mouse_sensitivity"
                   />
                 <v-btn
-                  icon="mdi-information-variant"
+                  icon="mdi-help-circle-outline"
                   density="compact"
                   variant="text"
                   class="mx-compact-icon-button game-page-row-tip-button"

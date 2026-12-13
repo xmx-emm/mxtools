@@ -25,6 +25,8 @@ use winapi::um::winbase::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE
 
 const HISTORY_SCHEMA_VERSION: u32 = 1;
 const HISTORY_LIMIT_PER_STREAM: usize = 30;
+const HISTORY_PINNED_LIMIT: usize = 50;
+const HISTORY_ALIAS_MAX_CHARS: usize = 40;
 const LEGACY_IMPORT_MARKER: &str = ".legacy-backup-imported-v1";
 static HISTORY_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -47,6 +49,7 @@ pub enum ApexHistorySource {
     Reset,
     HistoryRestore,
     LegacyBackup,
+    Manual,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +85,8 @@ struct StoredEntry {
     video: Option<StoredFile>,
     settings: Option<StoredFile>,
     profile: Option<StoredFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alias: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -93,6 +98,24 @@ pub struct ApexConfigHistoryEntry {
     pub source: ApexHistorySource,
     pub scopes: Vec<ApexConfigScope>,
     pub launcher: Option<ApexLauncherRef>,
+    pub alias: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApexHistorySnapshotRequest {
+    pub launcher: Option<ApexLauncherRef>,
+    pub scopes: Vec<ApexConfigScope>,
+    #[serde(default)]
+    pub alias: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApexHistoryRenameRequest {
+    pub entry_id: String,
+    #[serde(default)]
+    pub alias: Option<String>,
 }
 
 #[derive(Debug)]
@@ -372,7 +395,30 @@ fn summary(entry: &StoredEntry) -> ApexConfigHistoryEntry {
         source: entry.source,
         scopes: entry.scopes.clone(),
         launcher: entry.launcher.clone(),
+        alias: entry.alias.clone(),
     }
+}
+
+/// User-kept entries (manual snapshots or named ones) are exempt from the
+/// automatic per-stream rotation; they have their own total cap instead.
+fn is_pinned(entry: &StoredEntry) -> bool {
+    entry.source == ApexHistorySource::Manual || entry.alias.is_some()
+}
+
+fn normalize_alias(value: Option<&str>) -> Result<Option<String>, String> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let collapsed = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return Ok(None);
+    }
+    if collapsed.chars().count() > HISTORY_ALIAS_MAX_CHARS
+        || collapsed.chars().any(char::is_control)
+    {
+        return Err("apex.history.errors.invalidAlias".to_string());
+    }
+    Ok(Some(collapsed))
 }
 
 fn same_launcher(left: &ApexLauncherRef, right: &ApexLauncherRef) -> bool {
@@ -409,7 +455,7 @@ fn scope_stream_key(entry: &StoredEntry, scope: ApexConfigScope) -> Option<Strin
 fn prune_locked(dir: &Path) -> Result<(), String> {
     let mut entries = load_entries(dir)?;
     let mut by_stream: HashMap<String, Vec<&StoredEntry>> = HashMap::new();
-    for entry in &entries {
+    for entry in entries.iter().filter(|entry| !is_pinned(entry)) {
         for key in stream_keys(entry) {
             by_stream.entry(key).or_default().push(entry);
         }
@@ -431,7 +477,7 @@ fn prune_locked(dir: &Path) -> Result<(), String> {
                 .collect(),
         );
     }
-    for entry in &mut entries {
+    for entry in entries.iter_mut().filter(|entry| !is_pinned(entry)) {
         let original_scopes = entry.scopes.clone();
         let entry_id = entry.id.clone();
         let scope_keys: HashMap<ApexConfigScope, Option<String>> = original_scopes
@@ -506,6 +552,7 @@ fn record_locked(
             video: None,
             settings: None,
             profile: None,
+            alias: None,
         }
     };
 
@@ -750,6 +797,7 @@ fn import_legacy_paths_locked(
         video: None,
         settings: settings_bytes.map(|bytes| stored_file_for_bytes(settings_path, bytes)),
         profile: profile_bytes.map(|bytes| stored_file_for_bytes(profile_path, bytes)),
+        alias: None,
     };
     save_entry(dir, &entry)?;
     prune_locked(dir)
@@ -1638,6 +1686,108 @@ pub async fn list_apex_config_history(
     .map_err(history_error)
 }
 
+fn snapshot_locked(
+    dir: &Path,
+    request: ApexHistorySnapshotRequest,
+    capture_launch: impl Fn(&ApexLauncherRef) -> Result<String, String>,
+    video_path: impl Fn() -> Result<PathBuf, String>,
+    game_paths: impl Fn() -> Result<(PathBuf, PathBuf), String>,
+) -> Result<ApexConfigHistoryEntry, String> {
+    let alias = normalize_alias(request.alias.as_deref())?;
+    let pinned = load_entries(dir)?.iter().filter(|entry| is_pinned(entry)).count();
+    if pinned >= HISTORY_PINNED_LIMIT {
+        return Err("apex.history.errors.pinnedLimit".to_string());
+    }
+    let wants = |scope| request.scopes.contains(&scope);
+    let launcher = request.launcher.filter(|_| wants(ApexConfigScope::Launch));
+    let launch_options = launcher.as_ref().map(&capture_launch).transpose()?;
+    let video = wants(ApexConfigScope::Video)
+        .then(|| video_path().and_then(|path| capture_file(&path)))
+        .transpose()?;
+    let (settings, profile) = if wants(ApexConfigScope::GameSettings) {
+        let (settings_path, profile_path) = game_paths()?;
+        (
+            Some(capture_file(&settings_path)?),
+            Some(capture_file(&profile_path)?),
+        )
+    } else {
+        (None, None)
+    };
+    if launch_options.is_none() && video.is_none() && settings.is_none() {
+        return Err("apex.history.errors.emptySnapshot".to_string());
+    }
+    let recorded = record_locked(
+        dir,
+        ApexHistorySource::Manual,
+        None,
+        RecordParts {
+            launcher,
+            launch_options,
+            video,
+            settings,
+            profile,
+        },
+    )?;
+    let mut entry = load_entry_by_id(dir, &recorded.id)?;
+    entry.alias = alias;
+    save_entry(dir, &entry)?;
+    Ok(summary(&entry))
+}
+
+fn rename_locked(
+    dir: &Path,
+    request: ApexHistoryRenameRequest,
+) -> Result<ApexConfigHistoryEntry, String> {
+    let alias = normalize_alias(request.alias.as_deref())?;
+    let mut entry = load_entry_by_id(dir, &request.entry_id)?;
+    if alias.is_some() && !is_pinned(&entry) {
+        let pinned = load_entries(dir)?.iter().filter(|item| is_pinned(item)).count();
+        if pinned >= HISTORY_PINNED_LIMIT {
+            return Err("apex.history.errors.pinnedLimit".to_string());
+        }
+    }
+    entry.alias = alias;
+    save_entry(dir, &entry)?;
+    // Clearing a name returns an automatic entry to normal rotation.
+    if !is_pinned(&entry) {
+        prune_locked(dir)?;
+    }
+    Ok(summary(&entry))
+}
+
+#[tauri::command]
+pub async fn create_apex_config_snapshot(
+    app: tauri::AppHandle,
+    request: ApexHistorySnapshotRequest,
+) -> IpcResult<ApexConfigHistoryEntry> {
+    blocking_cmd(move || {
+        let _guard = lock_history()?;
+        let dir = history_dir(&app)?;
+        snapshot_locked(
+            &dir,
+            request,
+            read_launch,
+            apex::apex_video_config_path,
+            apex_settings::apex_game_settings_paths,
+        )
+    })
+    .await
+    .map_err(history_error)
+}
+
+#[tauri::command]
+pub async fn rename_apex_config_history(
+    app: tauri::AppHandle,
+    request: ApexHistoryRenameRequest,
+) -> IpcResult<ApexConfigHistoryEntry> {
+    blocking_cmd(move || {
+        let _guard = lock_history()?;
+        rename_locked(&history_dir(&app)?, request)
+    })
+    .await
+    .map_err(history_error)
+}
+
 #[tauri::command]
 pub async fn restore_apex_config_history(
     app: tauri::AppHandle,
@@ -1724,7 +1874,16 @@ mod tests {
                 .then(|| stored_file_for_bytes(Path::new("profile"), Vec::new())),
             scopes,
             launcher,
+            alias: None,
         }
+    }
+
+    mod manual_snapshot {
+        use super::*;
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/rust/src-tauri/game/apex_history_manual.rs"
+        ));
     }
 
     #[test]
@@ -1760,6 +1919,7 @@ mod tests {
             video: None,
             settings: None,
             profile: None,
+            alias: None,
         };
         assert_eq!(stream_keys(&entry), vec!["launch:steam:42", "video"]);
     }

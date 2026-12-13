@@ -65,7 +65,8 @@ use crate::game::apex::{
     set_apex_videoconfig_readonly, thoroughly_kill_apex,
 };
 use crate::game::apex_history::{
-    list_apex_config_history, mutate_apex_config, prepare_apex_video_config_regeneration,
+    create_apex_config_snapshot, list_apex_config_history, mutate_apex_config,
+    prepare_apex_video_config_regeneration, rename_apex_config_history,
     reset_apex_to_game_defaults, restore_apex_config_history,
 };
 use crate::game::apex_language_download::{
@@ -451,6 +452,8 @@ pub fn run() {
             apply_apex_game_settings,
             restore_apex_game_settings,
             list_apex_config_history,
+            create_apex_config_snapshot,
+            rename_apex_config_history,
             restore_apex_config_history,
             reset_apex_to_game_defaults,
             prepare_apex_video_config_regeneration,

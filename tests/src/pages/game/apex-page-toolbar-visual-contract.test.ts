@@ -72,6 +72,14 @@ describe('Apex page toolbar visual contract', () => {
     expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.apex-bolt-icon,\s*\.apex-bolt-arc,/);
   });
 
+  it('beats the launch-repair heart but respects reduced motion', () => {
+    expect(source).toContain('class="apex-preset-btn apex-repair-preset-btn"');
+    expect(source).toContain('icon="mdi-heart-pulse" size="small" class="apex-heart-icon"');
+    expect(source).toMatch(/\.apex-heart-icon\s*\{[^}]*animation: apex-heartbeat 1\.4s ease-in-out infinite/);
+    expect(source).toMatch(/@keyframes apex-heart-ring/);
+    expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.apex-heart-icon,\s*\.apex-heart-ring\s*\{\s*animation: none;/);
+  });
+
   it('keeps the bolt discharging continuously instead of a rare periodic flash', () => {
     const arcKeyframes = source.slice(source.indexOf('@keyframes apex-bolt-arc'));
     expect(arcKeyframes).not.toMatch(/0%, 79%/);
@@ -82,7 +90,7 @@ describe('Apex page toolbar visual contract', () => {
     expect(source).toContain('class="apex-preset-btn apex-cloud-preset-btn"');
     expect(source).toMatch(/@keyframes apex-cloud-float/);
     expect(source).toMatch(/@keyframes apex-cloud-sync/);
-    expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.apex-cloud-icon,\s*\.apex-cloud-dot\s*\{\s*animation: none;/);
+    expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.apex-cloud-icon,\s*\.apex-cloud-dot[,\s][^{]*\{\s*animation: none;/);
   });
 
   it('uses a restrained danger hint for every reset action', () => {

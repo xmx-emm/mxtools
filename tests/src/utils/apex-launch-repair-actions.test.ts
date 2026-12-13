@@ -3,7 +3,9 @@ import {apexMessages as enMessages} from '@/i18n/locales/en-US/apex.ts';
 import {apexMessages as zhMessages} from '@/i18n/locales/zh-CN/apex.ts';
 import type {ApexLaunchRepairCheckResult} from '@/types/apex_launch_repair.ts';
 import {
+  APEX_LAUNCH_REPAIR_POWER_ACTION_IDS,
   formatApexLaunchRepairBytes,
+  isApexLaunchRepairPowerAction,
   formatApexLaunchRepairParams,
   mergeApexLaunchRepairBatchActions,
 } from '@/utils/apex-launch-repair-actions.ts';
@@ -36,6 +38,23 @@ describe('Apex launch repair action merging', () => {
     const source = [result('anti_cheat', [{...first}]), result('other', [{...first, recommended: true}])];
     mergeApexLaunchRepairBatchActions(source);
     expect(source[0].actions[0].recommended).toBe(false);
+  });
+});
+
+describe('Apex launch repair power actions', () => {
+  it('treats process closing, cache clearing and DISM/SFC as power repairs only', () => {
+    expect([...APEX_LAUNCH_REPAIR_POWER_ACTION_IDS].sort()).toEqual([
+      'clear_apex_assets_cache',
+      'clear_apex_pso_cache',
+      'clear_directx_shader_cache',
+      'clear_nvidia_shader_cache',
+      'close_apex',
+      'close_launcher',
+      'repair_windows_components',
+    ]);
+    for (const id of ['close_conflicting_apps', 'clear_config_readonly', 'clear_eac_cache', 'repair_eac', 'repair_ea_anticheat', 'remove_stale_eac_driver']) {
+      expect(isApexLaunchRepairPowerAction(id)).toBe(false);
+    }
   });
 });
 

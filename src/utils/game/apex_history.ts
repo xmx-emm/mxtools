@@ -45,6 +45,19 @@ export function filterApexHistory(
   });
 }
 
+/** Mirrors the native alias rule: collapse whitespace, empty clears, max 40 chars. */
+export const APEX_HISTORY_ALIAS_MAX = 40;
+
+export function normalizeApexHistoryAlias(value: string | null | undefined): string | null {
+  const collapsed = (value ?? '').split(/\s+/u).filter(Boolean).join(' ');
+  return collapsed ? collapsed : null;
+}
+
+export function isApexHistoryAliasValid(value: string | null | undefined): boolean {
+  const alias = normalizeApexHistoryAlias(value);
+  return alias === null || Array.from(alias).length <= APEX_HISTORY_ALIAS_MAX;
+}
+
 export function apexHistorySourceKey(source: ApexHistorySource): string {
   return `apex.history.sources.${source}`;
 }

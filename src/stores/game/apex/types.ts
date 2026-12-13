@@ -14,7 +14,7 @@ import type {
 import type {ApexQuickPresetSelection, PrimaryDisplayInfo} from '@/types/apex_quick_preset.ts';
 import type {DvsConstraintTrigger} from '@/utils/apex_dvs.ts';
 import type {ApexConfigMutationMeta} from '@/types/apex_history.ts';
-import type {ApexConfigHistoryEntry} from '@/types/apex_history.ts';
+import type {ApexConfigHistoryEntry, ApexConfigScope} from '@/types/apex_history.ts';
 import type {ApexMilesDownloadProgress} from '@/ipc/commands.ts';
 import type {createApexState} from './state.ts';
 
@@ -148,6 +148,8 @@ export type ApexActions = {
   close_reset_defaults_dialog(): void;
   load_config_history(): Promise<void>;
   restore_config_history(entry: ApexConfigHistoryEntry): Promise<boolean>;
+  create_config_snapshot(scopes: ApexConfigScope[], alias: string | null): Promise<boolean>;
+  rename_config_history(entry: ApexConfigHistoryEntry, alias: string | null): Promise<boolean>;
   reset_apex_to_defaults(): Promise<boolean>;
 };
 

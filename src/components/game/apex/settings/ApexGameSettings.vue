@@ -521,7 +521,7 @@ function enumValueFor(field: ApexGameSettingDefinition): string {
               <span>{{ t(field.labelKey) }}</span>
               <code>{{ storageKeyLabel(field) }}</code>
               <v-btn
-                icon="mdi-information-variant"
+                icon="mdi-help-circle-outline"
                 density="compact"
                 variant="text"
                 class="mx-compact-icon-button game-page-row-tip-button"

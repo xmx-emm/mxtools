@@ -501,15 +501,19 @@ async function open_config_import() {
           </div>
           <div class="apex-toolbar-control-slot">
             <v-btn
-              icon="mdi-heart-pulse"
               size="small"
               variant="text"
               density="compact"
-              class="apex-preset-btn"
+              class="apex-preset-btn apex-repair-preset-btn"
               :title="t('apex.launchRepairTip')"
               :aria-label="t('apex.launchRepairTip')"
               @click="open_launch_repair"
-            />
+            >
+              <span class="apex-heart" aria-hidden="true">
+                <span class="apex-heart-ring"/>
+                <v-icon icon="mdi-heart-pulse" size="small" class="apex-heart-icon" />
+              </span>
+            </v-btn>
           </div>
           <div class="apex-toolbar-control-slot">
             <v-menu open-on-hover open-on-click location="bottom end" :open-delay="80" :close-delay="160">
@@ -800,7 +804,7 @@ async function open_config_import() {
   color: rgba(var(--v-theme-on-surface), 0.62) !important;
 }
 
-.apex-preset-btn:not(.apex-quick-preset-btn):not(.apex-cloud-preset-btn):hover {
+.apex-preset-btn:not(.apex-quick-preset-btn):not(.apex-cloud-preset-btn):not(.apex-repair-preset-btn):hover {
   color: rgba(var(--v-theme-on-surface), 0.92) !important;
 }
 
@@ -827,7 +831,8 @@ async function open_config_import() {
 }
 
 .apex-bolt,
-.apex-cloud {
+.apex-cloud,
+.apex-heart {
   transition: transform var(--app-motion-base, 150ms) ease;
 }
 
@@ -835,7 +840,9 @@ async function open_config_import() {
 .apex-quick-preset-btn:hover .apex-bolt,
 .apex-quick-preset-btn:focus-visible .apex-bolt,
 .apex-cloud-preset-btn:hover .apex-cloud,
-.apex-cloud-preset-btn:focus-visible .apex-cloud {
+.apex-cloud-preset-btn:focus-visible .apex-cloud,
+.apex-repair-preset-btn:hover .apex-heart,
+.apex-repair-preset-btn:focus-visible .apex-heart {
   transform: scale(1.15);
 }
 
@@ -946,11 +953,57 @@ async function open_config_import() {
   100% { transform: translateY(-9px); opacity: 0; }
 }
 
+/* 启动修复：心电图图标按“咚-咚”双拍跳动，外圈随第一拍扩散。 */
+.apex-repair-preset-btn {
+  overflow: visible !important;
+  color: #ff6b81 !important;
+}
+
+.apex-heart {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.apex-heart-icon {
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 0 2px rgba(255, 107, 129, 0.55));
+  animation: apex-heartbeat 1.4s ease-in-out infinite;
+}
+
+.apex-heart-ring {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(255, 107, 129, 0.75);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  animation: apex-heart-ring 1.4s ease-out infinite;
+}
+
+@keyframes apex-heartbeat {
+  0%, 40%, 100% { transform: scale(1); filter: drop-shadow(0 0 2px rgba(255, 107, 129, 0.45)); }
+  10% { transform: scale(1.2); filter: drop-shadow(0 0 5px rgba(255, 107, 129, 0.9)); }
+  18% { transform: scale(1); }
+  26% { transform: scale(1.12); filter: drop-shadow(0 0 4px rgba(255, 107, 129, 0.75)); }
+}
+
+@keyframes apex-heart-ring {
+  0%, 6% { transform: scale(0.8); opacity: 0; }
+  12% { opacity: 0.8; }
+  55%, 100% { transform: scale(1.9); opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .apex-bolt-icon,
   .apex-bolt-arc,
   .apex-cloud-icon,
-  .apex-cloud-dot {
+  .apex-cloud-dot,
+  .apex-heart-icon,
+  .apex-heart-ring {
     animation: none;
   }
 }

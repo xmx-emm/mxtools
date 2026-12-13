@@ -19,6 +19,7 @@ const CHECK_IDS: &[&str] = &[
     "anti_cheat",
     "crash_logs",
     "configuration",
+    "launch_options",
     "apex_cache",
     "shader_cache",
     "runtime",
@@ -53,6 +54,10 @@ const APEX_PROCESS_NAMES: &[&str] = &[
 const EA_ANTICHEAT_INSTALLER: &str = "EAAntiCheat.Installer.exe";
 const EA_ANTICHEAT_CONFIG: &str = "EAAntiCheat.cfg";
 const EA_ANTICHEAT_LAUNCHER: &str = "EAAntiCheat.GameServiceLauncher.exe";
+
+/// 语音包补丁比英语补丁旧超过这个时长即判定过期：游戏更新会刷新内置英语
+/// 语音，而手动放入的其他语言不会跟着更新，旧语音包会让 Apex 无法启动。
+const VOICE_PACK_STALE_TOLERANCE_SECS: u64 = 12 * 60 * 60;
 
 /// 崩溃记录只统计近 14 天内的文件，避免旧崩溃长期误报。
 const RECENT_CRASH_WINDOW_SECS: u64 = 14 * 24 * 60 * 60;
@@ -649,12 +654,15 @@ mod windows_impl {
         let apex_processes = matching_processes(APEX_PROCESS_NAMES);
         let launcher_running = !matching_processes(launcher_processes(launcher)).is_empty();
         let mut actions = Vec::new();
+        // A running game is not a launch fault: offer closing it for a stuck or
+        // lingering process, but never preselect it so a repair cannot kill a
+        // healthy session.
         if !apex_processes.is_empty() {
             actions.push(ApexLaunchRepairAction::batch(
                 "close_apex",
                 false,
                 false,
-                true,
+                false,
             ));
         }
         if launcher_running {
@@ -670,7 +678,7 @@ mod windows_impl {
             if apex_processes.is_empty() {
                 ApexLaunchRepairCheckStatus::Pass
             } else {
-                ApexLaunchRepairCheckStatus::Warning
+                ApexLaunchRepairCheckStatus::Info
             },
             if apex_processes.is_empty() {
                 "available"
@@ -973,6 +981,51 @@ mod windows_impl {
         .with_actions(actions)
     }
 
+    fn check_launch_options(target: &ApexLaunchRepairTarget) -> ApexLaunchRepairCheckResult {
+        let options = launch_options(target).unwrap_or_default();
+        let Some(language) = parse_miles_language(&options).filter(|value| value != "english")
+        else {
+            return ApexLaunchRepairCheckResult::new(
+                "launch_options",
+                ApexLaunchRepairCheckStatus::Pass,
+                if options.trim().is_empty() {
+                    "none"
+                } else {
+                    "noRisk"
+                },
+            );
+        };
+        let Ok(root) = install_root(target) else {
+            return ApexLaunchRepairCheckResult::new(
+                "launch_options",
+                ApexLaunchRepairCheckStatus::Info,
+                "voicePackUnverified",
+            )
+            .with_param("language", language);
+        };
+        let audio = root.join("audio").join("ship");
+        let modified = |name: String| {
+            fs::metadata(audio.join(name))
+                .and_then(|metadata| metadata.modified())
+                .ok()
+        };
+        let state = voice_pack_state(
+            audio.join(format!("general_{language}.mstr")).is_file(),
+            modified(format!("general_{language}_patch_1.mstr")),
+            modified("general_english_patch_1.mstr".to_string()),
+        );
+        let (status, detail) = match state {
+            VoicePackState::Missing => (ApexLaunchRepairCheckStatus::Error, "voicePackMissing"),
+            VoicePackState::Outdated => (ApexLaunchRepairCheckStatus::Error, "voicePackOutdated"),
+            VoicePackState::Current => (ApexLaunchRepairCheckStatus::Pass, "voicePackCurrent"),
+            VoicePackState::Unverified => {
+                (ApexLaunchRepairCheckStatus::Info, "voicePackUnverified")
+            }
+        };
+        ApexLaunchRepairCheckResult::new("launch_options", status, detail)
+            .with_param("language", language)
+    }
+
     fn check_apex_cache() -> ApexLaunchRepairCheckResult {
         let Ok(local) = get_apex_local_folder_path() else {
             return ApexLaunchRepairCheckResult::new(
@@ -994,11 +1047,12 @@ mod windows_impl {
         let assets_bytes = file_tree_size(&assets, 8);
         let mut actions = Vec::new();
         if pso.is_file() {
+            // Cache presence is not a fault; clearing stays an opt-in power repair.
             actions.push(ApexLaunchRepairAction::batch(
                 "clear_apex_pso_cache",
                 false,
                 false,
-                true,
+                false,
             ));
         }
         if assets.is_dir() {
@@ -1150,6 +1204,7 @@ mod windows_impl {
             "anti_cheat" => check_anti_cheat(target),
             "crash_logs" => check_crash_logs(target),
             "configuration" => check_configuration(target),
+            "launch_options" => check_launch_options(target),
             "apex_cache" => check_apex_cache(),
             "shader_cache" => check_shader_cache(),
             "runtime" => check_runtime(),
@@ -1517,6 +1572,57 @@ fn ea_anticheat_repair_commands(install_root: &Path) -> Vec<String> {
     ]
 }
 
+/// 取启动项里最后一个 `+miles_language <lang>`；语言只允许 ASCII 字母与下划线，
+/// 防止拼进文件名时出现路径分隔符。
+fn parse_miles_language(options: &str) -> Option<String> {
+    let mut tokens = options.split_whitespace();
+    let mut found = None;
+    while let Some(token) = tokens.next() {
+        if !token.eq_ignore_ascii_case("+miles_language")
+            && !token.eq_ignore_ascii_case("-miles_language")
+        {
+            continue;
+        }
+        let Some(value) = tokens.next() else {
+            break;
+        };
+        let value = value.trim_matches('"').to_ascii_lowercase();
+        if !value.is_empty()
+            && value
+                .chars()
+                .all(|character| character.is_ascii_alphabetic() || character == '_')
+        {
+            found = Some(value);
+        }
+    }
+    found
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+enum VoicePackState {
+    Missing,
+    Outdated,
+    Current,
+    Unverified,
+}
+
+fn voice_pack_state(
+    has_general: bool,
+    patch_modified: Option<SystemTime>,
+    english_patch_modified: Option<SystemTime>,
+) -> VoicePackState {
+    let Some(patch) = patch_modified.filter(|_| has_general) else {
+        return VoicePackState::Missing;
+    };
+    let Some(english) = english_patch_modified else {
+        return VoicePackState::Unverified;
+    };
+    match english.duration_since(patch) {
+        Ok(age) if age.as_secs() > VOICE_PACK_STALE_TOLERANCE_SECS => VoicePackState::Outdated,
+        _ => VoicePackState::Current,
+    }
+}
+
 fn is_recent_modification(modified: SystemTime, now: SystemTime) -> bool {
     match now.duration_since(modified) {
         Ok(age) => age.as_secs() <= RECENT_CRASH_WINDOW_SECS,
@@ -1641,6 +1747,55 @@ fn repair_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_the_last_valid_miles_language() {
+        assert_eq!(
+            parse_miles_language("-novid +miles_language japanese"),
+            Some("japanese".into())
+        );
+        assert_eq!(
+            parse_miles_language("+MILES_LANGUAGE Korean +fps_max 0"),
+            Some("korean".into())
+        );
+        assert_eq!(parse_miles_language("+miles_language ../x"), None);
+        assert_eq!(parse_miles_language("+miles_language"), None);
+        assert_eq!(parse_miles_language("-novid"), None);
+    }
+
+    #[test]
+    fn flags_missing_and_outdated_voice_packs() {
+        let english = UNIX_EPOCH + std::time::Duration::from_secs(10 * 24 * 60 * 60);
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        assert_eq!(
+            voice_pack_state(false, Some(english), Some(english)),
+            VoicePackState::Missing
+        );
+        assert_eq!(
+            voice_pack_state(true, None, Some(english)),
+            VoicePackState::Missing
+        );
+        assert_eq!(
+            voice_pack_state(true, Some(english - day), Some(english)),
+            VoicePackState::Outdated
+        );
+        assert_eq!(
+            voice_pack_state(
+                true,
+                Some(english - std::time::Duration::from_secs(60)),
+                Some(english)
+            ),
+            VoicePackState::Current,
+        );
+        assert_eq!(
+            voice_pack_state(true, Some(english + day), Some(english)),
+            VoicePackState::Current
+        );
+        assert_eq!(
+            voice_pack_state(true, Some(english), None),
+            VoicePackState::Unverified
+        );
+    }
 
     #[test]
     fn validates_targets_and_accounts() {
