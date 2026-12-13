@@ -20,10 +20,10 @@ describe('AppUpdateDialog contract', () => {
     expect(source).toContain(':disabled="blocked || update.busy"');
   });
 
-  it('keeps long release notes readable with an adaptive scroll region', () => {
-    expect(source).toContain('class="update-notes" tabindex="0"');
-    expect(source).toContain('max-height: min(42vh, 320px)');
+  it('renders the release through the shared card with date and notes', () => {
+    expect(source).toContain('<AppReleaseCard');
+    expect(source).toContain(':date="update.info?.date"');
+    expect(source).toContain(':notes="update.info?.notes"');
     expect(source).toContain('overflow-y: auto');
-    expect(source).toContain('scrollbar-gutter: stable');
   });
 });

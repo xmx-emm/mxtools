@@ -39,6 +39,7 @@ describe('external URL capability', () => {
       'steam://openurl/https://store.steampowered.com/app/2250040/Crosshair_V2/',
       'ms-windows-store://pdp[?]productid=9ncndwxq7c66',
       'ms-windows-store://pdp[?]productid=9nmfcl2gxn1c',
+      'ms-windows-store://pdp[?]productid=9NDHMB34JM9X',
     ]);
   });
 });

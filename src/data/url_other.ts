@@ -6,6 +6,7 @@ const GITHUB_ISSUE_URL = 'https://github.com/xmx-emm/mxtools/issues/new';
 
 const MICROSOFT_STORE_MURBONG_CROSSHAIR_URL = 'ms-windows-store://pdp?productid=9ncndwxq7c66'
 const MICROSOFT_STORE_MYCROSSHAIR_URL = 'ms-windows-store://pdp?productid=9nmfcl2gxn1c'
+const MICROSOFT_STORE_MXTOOLS_URL = 'ms-windows-store://pdp?productid=9NDHMB34JM9X'
 const STEAM_CROSSHAIR_V2_URL = 'steam://openurl/https://store.steampowered.com/app/2250040/Crosshair_V2/'
 
 export {
@@ -17,5 +18,6 @@ export {
 
   MICROSOFT_STORE_MURBONG_CROSSHAIR_URL,
   MICROSOFT_STORE_MYCROSSHAIR_URL,
+  MICROSOFT_STORE_MXTOOLS_URL,
   STEAM_CROSSHAIR_V2_URL,
 };

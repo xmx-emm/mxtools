@@ -260,7 +260,7 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
             </div>
           </section>
 
-          <AppUpdateSection v-if="isStoreBuild === false"/>
+          <AppUpdateSection v-if="isStoreBuild !== null"/>
         </div>
 
         <div

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, ref} from 'vue';
+import {computed} from 'vue';
 import {isTauri} from '@tauri-apps/api/core';
 import {openUrl} from '@tauri-apps/plugin-opener';
 import {useI18n} from 'vue-i18n';
@@ -8,6 +8,8 @@ import {useSettingsStore} from '@/stores/settings.ts';
 import {useApexStore} from '@/stores/game/apex.ts';
 import {usePubgStore} from '@/stores/game/pubg.ts';
 import {useDownloadsStore} from '@/stores/downloads.ts';
+import AppReleaseCard from '@/components/common/AppReleaseCard.vue';
+import AppUpdateProgress from '@/components/common/AppUpdateProgress.vue';
 
 const {t} = useI18n();
 const update = useAppUpdateStore();
@@ -15,15 +17,18 @@ const settings = useSettingsStore();
 const apex = useApexStore();
 const pubg = usePubgStore();
 const downloads = useDownloadsStore();
-const confirm = ref(false);
 const blocked = computed(() => apex.is_launch_options_modified || apex.is_video_config_modified
   || apex.is_game_settings_modified || pubg.is_launch_options_modified || downloads.unfinished > 0);
-const status = computed(() => update.info?.availability && update.info.availability !== 'ready'
-  ? update.info.availability : update.phase);
+const status = computed(() => {
+  const availability = update.info?.availability;
+  // Store builds still check for releases; the Store installs them.
+  return availability && availability !== 'ready' && availability !== 'store' ? availability : update.phase;
+});
+const storeHint = computed(() => t(update.info?.storeReady === true ? 'updates.storeReady'
+  : update.info?.storeReady === false ? 'updates.storeReview' : 'updates.storeMaybeReview'));
 function releasePage() { void openUrl('https://github.com/xmx-emm/mxtools/releases/latest'); }
 async function install() {
   if (blocked.value) return;
-  confirm.value = false;
   await update.install();
 }
 </script>
@@ -44,34 +49,37 @@ async function install() {
       </label>
     </div>
     <div class="update-details">
-      <p v-if="update.info?.version">{{ t('updates.newVersion', {version: update.info.version}) }}</p>
-      <pre v-if="update.info?.notes" class="update-notes">{{ update.info.notes }}</pre>
+      <AppReleaseCard
+        v-if="update.info?.version"
+        class="update-release"
+        :version="update.info.version"
+        :current-version="update.info.currentVersion"
+        :date="update.info.date"
+        :notes="update.info.notes"
+      />
       <p v-if="update.error" class="text-error">{{ update.error }}</p>
-      <v-progress-linear v-if="update.phase === 'downloading'" :model-value="update.percent ?? 0"
-        :indeterminate="update.percent === null" color="primary" height="6"/>
-      <p v-if="update.percent !== null && update.phase === 'downloading'">{{ update.percent.toFixed(1) }}%</p>
-      <p v-if="blocked && update.info?.version" class="text-warning">{{ t('updates.pendingWork') }}</p>
-      <div class="update-actions">
-        <v-btn variant="text" :disabled="!isTauri() || update.busy" :loading="update.phase === 'checking'" @click="update.check()">{{ t('updates.check') }}</v-btn>
-        <v-btn v-if="update.phase === 'available'" variant="tonal" color="primary" :disabled="blocked" @click="confirm = true">{{ t('updates.install') }}</v-btn>
-        <v-btn variant="text" :disabled="!isTauri() || update.busy" @click="releasePage">{{ t('updates.releases') }}</v-btn>
-      </div>
+      <AppUpdateProgress/>
+      <p v-if="update.viaStore && update.info?.version" :class="{'text-warning': update.info.storeReady === false}">{{ storeHint }}</p>
+      <p v-else-if="blocked && update.info?.version" class="text-warning">{{ t('updates.pendingWork') }}</p>
     </div>
-    <v-dialog v-model="confirm" max-width="480">
-      <v-card :title="t('updates.install')">
-        <v-card-text>{{ t('updates.installHint') }}</v-card-text>
-        <v-card-actions><v-spacer/><v-btn @click="confirm = false">{{ t('updates.later') }}</v-btn><v-btn color="primary" :disabled="blocked" @click="install">{{ t('updates.install') }}</v-btn></v-card-actions>
-      </v-card>
-    </v-dialog>
+    <div class="update-actions">
+      <v-btn v-if="!update.viaStore" variant="text" :disabled="!isTauri() || update.busy" @click="releasePage">{{ t('updates.releases') }}</v-btn>
+      <v-btn variant="text" :disabled="!isTauri() || update.busy" :loading="update.phase === 'checking'" @click="update.check()">{{ t('updates.check') }}</v-btn>
+      <v-btn v-if="update.phase === 'available' && update.viaStore" variant="flat" color="primary" prepend-icon="mdi-store-outline" @click="update.openStore()">{{ t('updates.openStore') }}</v-btn>
+      <v-btn v-else-if="update.phase === 'available'" variant="flat" color="primary" prepend-icon="mdi-download" :disabled="blocked" @click="install">{{ t('updates.install') }}</v-btn>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .update-version { margin-left: auto; color: rgba(var(--v-theme-on-surface), 0.6); font-size: 12px; font-variant-numeric: tabular-nums; }
-.update-details { padding: 0 16px 16px; font-size: 12px; line-height: 1.5; }
-.update-details p { margin: 0 0 8px; overflow-wrap: anywhere; }
-.update-notes { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; font:inherit; font-size:12px; }
-.update-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.update-details { display: grid; gap: 8px; padding: 16px; border-top: 1px solid var(--app-border); font-size: 12px; line-height: 1.5; }
+.update-details:empty { display: none; }
+.update-details p { margin: 0; overflow-wrap: anywhere; }
+.update-actions {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;
+  padding: 10px 16px; border-top: 1px solid var(--app-border);
+}
 .update-actions :deep(.v-btn) { height:var(--app-control-height-compact); }
 .v-card-actions :deep(.v-btn) { height: var(--app-control-height-action); }
 </style>

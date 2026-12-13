@@ -31,6 +31,12 @@ pub struct UpdateInfo {
     current_version: String,
     version: Option<String>,
     notes: Option<String>,
+    /// Publish day (YYYY-MM-DD) from the signed manifest's `pub_date`.
+    date: Option<String>,
+    /// Store builds only: whether the Microsoft Store already offers an
+    /// update. `false` means the release is still in Store certification;
+    /// `None` when the Store could not be asked.
+    store_ready: Option<bool>,
     availability: String,
 }
 
@@ -87,9 +93,13 @@ pub async fn check_app_update(
         current_version: get_app_info().version,
         version: None,
         notes: None,
+        date: None,
+        store_ready: None,
         availability: state.into(),
     };
-    if state != "ready" {
+    // Store builds read the same signed manifest to announce a release, but
+    // never download it: the Store installs the update.
+    if state != "ready" && state != "store" {
         return Ok(info);
     }
     let pending = check_candidates(
@@ -103,9 +113,37 @@ pub async fn check_app_update(
     if let Some(pending) = pending {
         info.version = Some(pending.update.version.clone());
         info.notes = pending.update.body.clone();
-        *PENDING.lock().map_err(|_| error("updates.busy"))? = Some(pending);
+        info.date = pending.update.date.map(|date| date.date().to_string());
+        if state == "store" {
+            info.store_ready = store_update_offered().await;
+        } else {
+            *PENDING.lock().map_err(|_| error("updates.busy"))? = Some(pending);
+        }
     }
     Ok(info)
+}
+
+/// Asks the Microsoft Store whether it already offers an update for this
+/// package. `None` when the Store cannot be queried in time.
+async fn store_update_offered() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        let query = tauri::async_runtime::spawn_blocking(|| -> windows::core::Result<bool> {
+            let context = windows::Services::Store::StoreContext::GetDefault()?;
+            let updates = context
+                .GetAppAndOptionalStorePackageUpdatesAsync()?
+                .join()?;
+            Ok(updates.Size()? > 0)
+        });
+        match tokio::time::timeout(Duration::from_secs(15), query).await {
+            Ok(Ok(Ok(offered))) => Some(offered),
+            _ => None,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 fn update_builder(app: &tauri::AppHandle) -> UpdaterBuilder {
@@ -192,15 +230,27 @@ async fn download_verified<C: FnMut(u64, Option<u64>)>(
     update: &Update,
     progress: &mut C,
 ) -> IpcResult<Vec<u8>> {
-    let mut downloaded = 0;
     progress(0, None);
+    let downloaded = std::sync::atomic::AtomicU64::new(0);
+    let progress = std::sync::Mutex::new(progress);
     update
         .download(
             |chunk, total| {
-                downloaded += chunk as u64;
-                progress(downloaded, total);
+                let total_so_far = downloaded
+                    .fetch_add(chunk as u64, std::sync::atomic::Ordering::Relaxed)
+                    + chunk as u64;
+                if let Ok(mut report) = progress.lock() {
+                    report(total_so_far, total);
+                }
             },
-            || {},
+            // The plugin verifies the signature right after the last chunk;
+            // reporting downloaded == total marks the start of verification.
+            || {
+                let done = downloaded.load(std::sync::atomic::Ordering::Relaxed);
+                if let Ok(mut report) = progress.lock() {
+                    report(done, Some(done));
+                }
+            },
         )
         .await
         .map_err(|e| error(e.to_string()))
@@ -266,6 +316,9 @@ pub async fn install_app_update(
                 "app-update-progress",
                 serde_json::json!({"downloaded":downloaded,"total":total}),
             );
+            if total == Some(downloaded) && downloaded > 0 {
+                let _ = app.emit_to("main", "app-update-verifying", ());
+            }
         },
     )
     .await?;
