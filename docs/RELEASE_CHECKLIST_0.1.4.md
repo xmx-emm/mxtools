@@ -18,21 +18,21 @@
 - [x] `cargo test --locked`
 - [x] `npm run test:apex-video-native`
 - [x] `git diff --check`
-- [ ] GitHub Windows Runner 重新生成 `0.1.4` 安装版和便携版并通过 `release:size:check`
+- [x] GitHub Windows Runner 重新生成 `0.1.4` 安装版和便携版并通过 `release:size:check`
 
 ## 在线更新验证
 
-- [ ] 使用上一版已签名产物验证安装版更新清单、签名校验和篡改拒绝。
-- [ ] 使用上一版已签名产物验证便携版更新清单、签名校验和篡改拒绝。
-- [ ] 运行隔离便携版 fixture，验证退出握手、替换、重启和再次启动。
-- [ ] 在一次性 GitHub Windows Runner 上从已发布旧版安装器执行真实 NSIS 升级、启动和保持运行检查。
-- [ ] 对新 `0.1.4` 产物执行发布目录验签。
+- [x] 使用上一版已签名产物验证安装版更新清单、签名校验和篡改拒绝。
+- [x] 使用上一版已签名产物验证便携版更新清单、签名校验和篡改拒绝。
+- [x] 运行隔离便携版 fixture，验证退出握手、替换、重启和再次启动。
+- [x] 在一次性 GitHub Windows Runner 上从已发布旧版安装器执行真实 NSIS 升级、启动和保持运行检查。
+- [x] 对新 `0.1.4` 产物执行发布目录验签。
 
 ## 产物与人工验收
 
-- [ ] 运行发布工作流构建并通过尺寸检查，记录安装版和便携版的 SHA-256。
-- [ ] 将最终产物校验值回填到本文件和 `docs/releases/0.1.4.md`。
-- [ ] GitHub Release 已公开发布，便携版先于安装版上传，签名文件和 `latest.json` 随后上传。
+- [x] 运行发布工作流构建并通过尺寸检查，记录安装版和便携版的 SHA-256。
+- [x] 将最终产物校验值回填到本文件和 `docs/releases/0.1.4.md`。
+- [x] GitHub Release 已公开发布，便携版先于安装版上传，签名文件和 `latest.json` 随后上传。
 - [ ] Gitee 镜像同步完成并验证国内更新清单。
 - [ ] 官网 `server/data.json`、`src/App.vue`、`index.html` 同步到 0.1.4，并回填大小与 SHA-256。
 - [ ] 微软商店提交 0.1.4 MSIX，审核通过后确认商店版能收到更新。
