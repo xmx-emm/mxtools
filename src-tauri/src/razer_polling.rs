@@ -2202,6 +2202,13 @@ impl TargetInbox {
         }
     }
 
+    /// True when no polling-rate change is queued or in flight.
+    fn is_idle(&self) -> bool {
+        self.state.lock().map_or(false, |state| {
+            state.active.is_none() && state.pending.is_none()
+        })
+    }
+
     fn complete(&self, target: &AutoTarget) {
         if let Ok(mut state) = self.state.lock() {
             if state.active.as_ref() == Some(target) {
@@ -2231,15 +2238,30 @@ fn target_workers() -> &'static Mutex<HashMap<String, TargetWorker>> {
     TARGET_WORKERS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// The runtime fast path is only trustworthy while the worker is idle. An
+/// in-flight change has not updated `current_rate_hz` yet, so a target equal to
+/// the pre-change rate (e.g. a quick alt-tab back into the game) must still be
+/// queued behind it instead of being dropped.
+fn auto_target_already_applied(
+    runtime: &DeviceRuntime,
+    target: &AutoTarget,
+    inbox_idle: bool,
+) -> bool {
+    inbox_idle
+        && runtime.current_rate_hz == Some(target.rate_hz)
+        && runtime.auto_target_rate_hz == Some(target.rate_hz)
+}
+
 fn submit_auto_target(device_id: &str, target: AutoTarget) -> IpcResult<()> {
+    let inbox_idle = lock(target_workers())?
+        .get(device_id)
+        .map_or(true, |worker| worker.inbox.is_idle());
     if let Ok(slot) = slot_by_id(device_id) {
         let mut runtime = lock(&slot.runtime)?;
         if runtime.faulted {
             return Ok(());
         }
-        if runtime.current_rate_hz == Some(target.rate_hz)
-            && runtime.auto_target_rate_hz == Some(target.rate_hz)
-        {
+        if auto_target_already_applied(&runtime, &target, inbox_idle) {
             runtime.active_profile_id = target.profile_id;
             drop(runtime);
             notify_auto_status();
@@ -2982,6 +3004,13 @@ mod tests {
         assert_eq!(transport.requests[0][8], COMMAND_GET_POLLING_RATE);
         assert_eq!(runtime.baseline_rate_hz, None);
         assert!(lock(&recorder.entries).unwrap().is_empty());
+    }
+
+    mod auto_target {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/rust/src-tauri/razer_polling_auto_target.rs"
+        ));
     }
 
     #[test]
