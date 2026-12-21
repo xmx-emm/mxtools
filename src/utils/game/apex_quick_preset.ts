@@ -87,7 +87,15 @@ export interface ComputedResolution {
   fromTable: boolean;
 }
 
-/** 查表或按锁宽/锁高算法计算游戏分辨率(四舍五入为整数像素) */
+/** 按比例算出的那一边取整到的像素步长，避免出现 2048 这类个位非零的分辨率。 */
+export const RESOLUTION_ROUNDING_STEP = 10;
+
+function roundToResolutionStep(value: number): number {
+  const step = RESOLUTION_ROUNDING_STEP;
+  return Math.max(step, Math.round(value / step) * step);
+}
+
+/** 查表或按锁宽/锁高计算游戏分辨率；锁定边保持屏幕原生值，计算边四舍五入到 10 的倍数。 */
 export function resolveGameResolution(
   screen: PrimaryDisplayInfo,
   aspectValue: number,
@@ -102,12 +110,12 @@ export function resolveGameResolution(
 
   if (lockAxis === 'width') {
     const width = screen.width;
-    const height = Math.round(width / aspectValue);
+    const height = roundToResolutionStep(width / aspectValue);
     return { width, height, fromTable: false };
   }
 
   const height = screen.height;
-  const width = Math.round(height * aspectValue);
+  const width = roundToResolutionStep(height * aspectValue);
   return { width, height, fromTable: false };
 }
 
