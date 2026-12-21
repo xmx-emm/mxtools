@@ -1965,10 +1965,49 @@ fn normalize_package_family(value: &str) -> String {
     value.trim().to_ascii_lowercase()
 }
 
+/// Normalized executable paths referenced by any profile; the process scan only
+/// looks for these, so an unconfigured setup never enumerates processes.
+fn configured_executables(config: &RazerPollingConfig) -> HashSet<String> {
+    config
+        .devices
+        .iter()
+        .flat_map(|device| &device.profiles)
+        .flat_map(|profile| &profile.executable_paths)
+        .filter(|path| !path.trim().is_empty())
+        .map(|path| normalize_executable(path))
+        .collect()
+}
+
+/// Which configured executables are currently running, given the executable
+/// paths of all live processes.
+fn running_configured_executables<I, S>(
+    config: &RazerPollingConfig,
+    process_paths: I,
+) -> BTreeSet<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let wanted = configured_executables(config);
+    if wanted.is_empty() {
+        return BTreeSet::new();
+    }
+    process_paths
+        .into_iter()
+        .map(|path| normalize_executable(path.as_ref()))
+        .filter(|path| wanted.contains(path))
+        .collect()
+}
+
+/// Resolves the rate for one device. A game's rate applies for as long as its
+/// process runs, not only while it has focus, so alt-tabbing out of a running
+/// game does not switch the mouse back. Priority: the foreground game, then the
+/// first running game in profile order, then the desktop (idle) rate.
 fn target_for_device(
     config: &RazerPollingConfig,
     device_id: &str,
     foreground: &ForegroundIdentity,
+    running_executables: &BTreeSet<String>,
 ) -> Option<(u32, Option<String>)> {
     let device = config
         .devices
@@ -2002,6 +2041,16 @@ fn target_for_device(
             });
             (executable_matches || package_matches)
                 .then(|| (profile.rate_hz, Some(profile.profile_id.clone())))
+        })
+        .or_else(|| {
+            device.profiles.iter().find_map(|profile| {
+                profile
+                    .executable_paths
+                    .iter()
+                    .map(|path| normalize_executable(path))
+                    .any(|path| running_executables.contains(&path))
+                    .then(|| (profile.rate_hz, Some(profile.profile_id.clone())))
+            })
         })
         .or(Some((device.idle_rate_hz, None)))
 }
@@ -2125,15 +2174,21 @@ impl LatestForegroundEvent {
         }
     }
 
-    fn wait(&self) -> Option<usize> {
-        let mut state = self.state.lock().ok()?;
-        while state.latest.is_none() && !state.stopped {
-            state = self.changed.wait(state).ok()?;
-        }
+    /// Blocks until an event arrives or `timeout` elapses. Returns `None` once
+    /// stopped, `Some(None)` on timeout (so the coordinator can re-check which
+    /// games are running), and `Some(Some(hwnd))` for an event.
+    fn wait_timeout(&self, timeout: Duration) -> Option<Option<usize>> {
+        let state = self.state.lock().ok()?;
+        let (mut state, _) = self
+            .changed
+            .wait_timeout_while(state, timeout, |state| {
+                state.latest.is_none() && !state.stopped
+            })
+            .ok()?;
         if state.stopped {
             None
         } else {
-            state.latest.take()
+            Some(state.latest.take())
         }
     }
 
@@ -2381,16 +2436,64 @@ fn auto_runtime() -> &'static Mutex<Option<AutoRuntime>> {
     AUTO_RUNTIME.get_or_init(|| Mutex::new(None))
 }
 
+/// How often running game processes are re-checked. Game launches and exits
+/// have no window event, so a light scan keeps the game rate tied to the
+/// process lifetime; a scan with no change submits nothing to the devices.
 #[cfg(windows)]
-fn coordinate_foreground(hwnd: usize) {
-    let foreground = windows::foreground_identity(hwnd);
-    let config = controller()
+const PROCESS_SCAN_INTERVAL: Duration = Duration::from_secs(2);
+
+#[cfg(windows)]
+fn active_auto_config() -> Option<RazerPollingConfig> {
+    controller()
         .lock()
         .ok()
-        .and_then(|controller| controller.auto_config.clone());
-    let Some(config) = config.filter(|config| config.enabled) else {
-        return;
-    };
+        .and_then(|controller| controller.auto_config.clone())
+        .filter(|config| config.enabled)
+}
+
+/// Live process list reused across scans; only executable paths of new
+/// processes are queried, so a steady-state scan is a cheap PID refresh.
+#[cfg(windows)]
+struct ProcessScanner {
+    system: sysinfo::System,
+}
+
+#[cfg(windows)]
+impl ProcessScanner {
+    fn new() -> Self {
+        Self {
+            system: sysinfo::System::new(),
+        }
+    }
+
+    fn running_configured_executables(&mut self, config: &RazerPollingConfig) -> BTreeSet<String> {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+        if configured_executables(config).is_empty() {
+            return BTreeSet::new();
+        }
+        self.system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+        );
+        running_configured_executables(
+            config,
+            self.system
+                .processes()
+                .values()
+                .filter_map(|process| process.exe())
+                .map(|path| path.to_string_lossy().into_owned()),
+        )
+    }
+}
+
+#[cfg(windows)]
+fn coordinate_foreground(
+    hwnd: usize,
+    config: &RazerPollingConfig,
+    running_executables: &BTreeSet<String>,
+) {
+    let foreground = windows::foreground_identity(hwnd);
 
     // Device enumeration belongs only to WM_DEVICECHANGE. Ordinary foreground
     // transitions resolve one process identity and never query HID topology.
@@ -2402,8 +2505,7 @@ fn coordinate_foreground(hwnd: usize) {
                 }
             }
             Err(_) => {
-                // Keep one retry pending for the next foreground event or
-                // device notification; no timer or polling loop is introduced.
+                // Keep one retry pending for the next coordination pass.
                 DEVICE_REFRESH_PENDING.store(true, Ordering::Release);
             }
         }
@@ -2419,9 +2521,12 @@ fn coordinate_foreground(hwnd: usize) {
         {
             continue;
         }
-        if let Some((rate_hz, profile_id)) =
-            target_for_device(&config, &configured.device_id, &foreground)
-        {
+        if let Some((rate_hz, profile_id)) = target_for_device(
+            config,
+            &configured.device_id,
+            &foreground,
+            running_executables,
+        ) {
             let _ = submit_auto_target(
                 &configured.device_id,
                 AutoTarget {
@@ -2447,6 +2552,9 @@ fn start_auto_worker() -> IpcResult<()> {
 
     let mut runtime = lock(auto_runtime())?;
     if runtime.is_some() {
+        // A saved config cleared every device's auto target; re-evaluate now
+        // instead of waiting for the next focus change or process change.
+        foreground_events().wake();
         return Ok(());
     }
     let events = foreground_events().clone();
@@ -2456,11 +2564,23 @@ fn start_auto_worker() -> IpcResult<()> {
         // A wake without a foreground window (hwnd 0) re-evaluates against
         // the last real foreground window instead of falling back to idle.
         let mut last_foreground = 0usize;
-        while let Some(hwnd) = coordinator_events.wait() {
-            if hwnd != 0 {
+        let mut scanner = ProcessScanner::new();
+        let mut last_running: Option<BTreeSet<String>> = None;
+        while let Some(event) = coordinator_events.wait_timeout(PROCESS_SCAN_INTERVAL) {
+            if let Some(hwnd) = event.filter(|hwnd| *hwnd != 0) {
                 last_foreground = hwnd;
             }
-            coordinate_foreground(last_foreground);
+            let Some(config) = active_auto_config() else {
+                last_running = None;
+                continue;
+            };
+            let running = scanner.running_configured_executables(&config);
+            // Timer ticks only act when a configured game started or exited.
+            if event.is_none() && last_running.as_ref() == Some(&running) {
+                continue;
+            }
+            coordinate_foreground(last_foreground, &config, &running);
+            last_running = Some(running);
         }
     });
 
@@ -2886,6 +3006,20 @@ mod tests {
         ));
     }
 
+    mod auto_target {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/rust/src-tauri/razer_polling_auto_target.rs"
+        ));
+    }
+
+    mod running_game {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/rust/src-tauri/razer_polling_running_game.rs"
+        ));
+    }
+
     #[test]
     fn device_identity_uses_serial_container_instance_then_path() {
         let serial = select_device_identity(
@@ -3004,13 +3138,6 @@ mod tests {
         assert_eq!(transport.requests[0][8], COMMAND_GET_POLLING_RATE);
         assert_eq!(runtime.baseline_rate_hz, None);
         assert!(lock(&recorder.entries).unwrap().is_empty());
-    }
-
-    mod auto_target {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../tests/rust/src-tauri/razer_polling_auto_target.rs"
-        ));
     }
 
     #[test]
@@ -3198,6 +3325,7 @@ mod tests {
                     executable_path: Some(r"c:/games/APEX.EXE".into()),
                     package_family_name: None,
                 },
+                &BTreeSet::new(),
             ),
             Some((4000, Some("apex".into())))
         );
@@ -3209,6 +3337,7 @@ mod tests {
                     executable_path: None,
                     package_family_name: Some("publisher.apex_ABC".into()),
                 },
+                &BTreeSet::new(),
             ),
             Some((4000, Some("apex".into())))
         );

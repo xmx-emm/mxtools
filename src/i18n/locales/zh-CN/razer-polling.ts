@@ -1,7 +1,7 @@
 export const razerPollingMessages = {
   razerPolling: {
     title: '雷蛇轮询率',
-    subtitle: '按设备设置轮询率，并根据当前前台游戏进行事件驱动切换。',
+    subtitle: '按设备设置轮询率，所选游戏运行期间自动使用游戏轮询率。',
     deviceTitle: '设备轮询率',
     selectDevice: '选择设备',
     refresh: '读取设备状态',
@@ -19,10 +19,10 @@ export const razerPollingMessages = {
     idleRate: '桌面轮询率',
     gameRate: '游戏轮询率',
     autoGame: '已匹配 {name} · 当前 {rate} Hz',
-    autoDesktop: '未匹配前台游戏 · 当前 {rate} Hz',
+    autoDesktop: '未检测到运行中的游戏 · 当前 {rate} Hz',
     sameAsDesktop: '与桌面档位相同，进入游戏不会改变频率',
-    backgroundTitle: '前台游戏自动切换',
-    backgroundHint: '使用 Windows 前台事件，无定时器；所有已连接设备独立排队处理。',
+    backgroundTitle: '游戏运行时自动切换',
+    backgroundHint: '游戏进程运行期间保持游戏轮询率，切出窗口也不会改变，退出游戏后恢复桌面轮询率；每 2 秒轻量检测一次进程，所有已连接设备独立排队处理。',
     scanGames: '扫描本地游戏',
     manualAdd: '手动添加',
     gameProfiles: '游戏配置',

@@ -1,10 +1,10 @@
 export const razerPollingMessages = {
   razerPolling: {
     autoGame: 'Matched {name} · Current {rate} Hz',
-    autoDesktop: 'No foreground game matched · Current {rate} Hz',
+    autoDesktop: 'No configured game running · Current {rate} Hz',
     sameAsDesktop: 'Same as desktop; entering this game will not change the rate',
     title: 'Razer polling rate',
-    subtitle: 'Configure each device and switch rates from foreground-window events.',
+    subtitle: 'Configure each device and use the game rate while a selected game is running.',
     deviceTitle: 'Device polling rate',
     selectDevice: 'Select device',
     refresh: 'Read device status',
@@ -21,8 +21,8 @@ export const razerPollingMessages = {
     capabilitiesNotRecorded: 'Verification did not finish safely, so the saved model preset was not replaced. Confirm the device state and try again.',
     idleRate: 'Desktop polling rate',
     gameRate: 'Game polling rate',
-    backgroundTitle: 'Foreground game switching',
-    backgroundHint: 'Uses Windows foreground events without a timer; each connected device has its own serial queue.',
+    backgroundTitle: 'Switch while a game is running',
+    backgroundHint: 'Keeps the game rate while the game process runs, even when you switch windows, and restores the desktop rate after it exits. Processes are checked every 2 s; each connected device has its own serial queue.',
     scanGames: 'Scan local games',
     manualAdd: 'Add manually',
     gameProfiles: 'Game profiles',

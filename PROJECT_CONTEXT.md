@@ -561,6 +561,11 @@ noncommercial mirrors and public modified versions are allowed.
   Matching remains by full executable path, so Steam and EA paths are distinct.
   Automatic results use `razer-polling-status-changed` Tauri events to update
   the page without polling. Equal desktop/game rates are explicitly labeled.
+  A configured game's rate applies while its process runs, not only while it
+  is foreground: the coordinator wakes on foreground/device events and every
+  2 s rescans configured executables (sysinfo), acting only when the running
+  set changes. Priority is foreground game, then the first running game in
+  profile order, then the desktop rate.
   Page configuration saves are serialized; failed saves restore the last
   accepted configuration, and older save or device-probe responses cannot
   overwrite newer events. The probe/event guard lives in
@@ -1166,7 +1171,7 @@ graph TD
   Prefs --> Hotkey["Global Hotkey"]
   Tray["Rust Tray Menu"] --> Main["main.ts event listeners"]
   Main --> Workbench
-  RazerPollingPage["Razer Polling Page"] --> RazerPollingControl["Manual / Foreground Auto Control"]
+  RazerPollingPage["Razer Polling Page"] --> RazerPollingControl["Manual / Running-Game Auto Control"]
   RazerPollingControl --> IPC
   IPC --> RazerPollingNative["Verified Protocol 2.5 HID Transactions"]
   Rust --> IPC
